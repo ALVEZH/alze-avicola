@@ -37,10 +37,26 @@ fi
 echo "Base:  $(du -h "$ARCHIVO" | cut -f1)  $ARCHIVO"
 
 # ---- 2. las fotos ----
+# Se cuentan en disco y dentro del tar, y tienen que cuadrar. Antes el error de
+# tar se mandaba a /dev/null: el usuario postgres no podía leer las fotos (son
+# 440 avicola:avicola) y cada noche quedaba un tar vacío de 45 bytes reportado
+# como respaldo (H24, 2026-10-22). La lectura la da SupplementaryGroups=avicola
+# en la unidad; si alguien la quita, esto lo dice en ROJO.
 FOTOS="$DESTINO/fotos-$SELLO.tar.gz"
+FOTOS_OK=1
 if [ -d /opt/avicola/datos/imagenes ]; then
-    nice -n 15 ionice -c3 tar -czf "$FOTOS" -C /opt/avicola/datos imagenes 2>/dev/null
-    echo "Fotos: $(du -h "$FOTOS" | cut -f1)  $FOTOS"
+    EN_DISCO=$(find /opt/avicola/datos/imagenes -type f 2>/dev/null | wc -l)
+    if nice -n 15 ionice -c3 tar -czf "$FOTOS" -C /opt/avicola/datos imagenes; then
+        EN_TAR=$(tar -tzf "$FOTOS" | grep -vc '/$')
+    else
+        EN_TAR=-1
+    fi
+    if [ "$EN_TAR" -ge 0 ] && [ "$EN_TAR" = "$EN_DISCO" ]; then
+        echo "Fotos: $(du -h "$FOTOS" | cut -f1)  $FOTOS  ($EN_TAR archivo(s), cuadra con el disco)"
+    else
+        echo "ROJO: el respaldo de fotos no cuadra (en disco $EN_DISCO, en el tar $EN_TAR)"
+        FOTOS_OK=0
+    fi
 fi
 
 # ---- 3. la prueba que importa: restaurar de verdad ----
@@ -74,8 +90,14 @@ echo "Rotación: $BORRADOS archivo(s) de más de $DIAS días borrados"
 echo "En disco: $(ls -1 "$DESTINO"/dbavicola-*.dump 2>/dev/null | wc -l) respaldo(s), $(du -sh "$DESTINO" | cut -f1)"
 
 # ---- 5. dejarlo anotado donde la aplicación lo vea ----
+if [ "$FOTOS_OK" = 1 ]; then
+    NIVEL=info;  MENSAJE='Respaldo verificado: restaura y cuadra'
+else
+    NIVEL=error; MENSAJE='Respaldo incompleto: la base restaura y cuadra, las fotos no'
+fi
 psql -d "$DSN" -qc "INSERT INTO app.bitacora (nivel,origen,mensaje,detalle)
-  VALUES ('info','respaldo','Respaldo verificado: restaura y cuadra',
+  VALUES ('$NIVEL','respaldo','$MENSAJE',
           'archivo: $ARCHIVO');" > /dev/null 2>&1
 
 echo "=== Listo ==="
+[ "$FOTOS_OK" = 1 ] || exit 1

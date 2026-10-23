@@ -96,7 +96,8 @@
   </div>
 {% endif %}
 
-{% if firmas %}
+{# El cotejo va fuera del bloque de firmas: antes estaba anidado ahí y, como un reporte
+   sin firmar no tiene firmas, el botón «Doy OK» no aparecía nunca (H2, 2026-10-22). #}
 {% if paso and puede_corregir and rep.estado != 'validado' %}
   <div class="grupo">¿Ya quedó?</div>
   <div class="tarjeta">
@@ -114,6 +115,7 @@
   </div>
 {% endif %}
 
+{% if firmas %}
 <div class="grupo">Firmas</div>
 <div class="tabla"><table><thead><tr><th>Cuándo</th><th>Dictamen</th><th>Capturó</th>
 <th>Firma como responsable</th><th>Observaciones</th></tr></thead><tbody>

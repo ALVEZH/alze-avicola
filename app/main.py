@@ -2416,7 +2416,10 @@ async def cerrar_dia(fecha: str, request: Request, u=Depends(requiere("reportes.
     persona_id = d.get("persona_id") or None
     persona_id = int(persona_id) if persona_id else None
     if not persona_id:
-        p = uno("SELECT persona_id FROM app.persona WHERE usuario_id=%s", (u["usuario_id"],))
+        # La liga vive en app.usuario.persona_id, como en el dictamen. Antes se
+        # buscaba en app.persona.usuario_id, que no existe, y cerrar el día con la
+        # opción por omisión daba 500 (H3, 2026-10-22).
+        p = uno("SELECT persona_id FROM app.usuario WHERE usuario_id=%s", (u["usuario_id"],))
         persona_id = p["persona_id"] if p else None
     if not persona_id:
         return RedirectResponse(
@@ -2689,16 +2692,25 @@ def _cliente_de_prueba(modo):
     import interprete
     if modo == "demostracion":
         return interprete.ClienteDemostracion(), None
-    hay, _, nota = _credencial()
+    hay, fuente, nota = _credencial()
     if not hay:
         return None, (nota + " Mientras tanto puedes recorrer el flujo con el cliente de "
                              "demostración, pero esa lectura es inventada y no se guarda.")
+    # Misma regla que interprete.interpretar(): con llave, el SDK; si no, el
+    # cliente de la máquina sobre la suscripción. Antes aquí se armaba siempre
+    # el del SDK, que con el candado de costo puesto se niega a nacer y tumbaba
+    # la «lectura real» con un 500 (H4, 2026-10-22).
     try:
-        return interprete.ClienteAnthropic(
-            config("modelo.api_key"), config("modelo.nombre", "claude-opus-5"),
-            config("modelo.esfuerzo", "high")), None
+        if fuente in ("llave", "llave_ambiente"):
+            return interprete.ClienteAnthropic(
+                config("modelo.api_key"), config("modelo.nombre", "claude-opus-5"),
+                config("modelo.esfuerzo", "high")), None
+        return interprete.ClienteClaudeCode(
+            modelo=config("modelo.nombre", "claude-opus-5")), None
     except ImportError:
         return None, "Falta instalar el SDK del modelo en el servidor."
+    except RuntimeError as exc:
+        return None, f"No se pudo preparar el cliente del modelo: {exc}"
 
 
 @app.get("/laboratorio", response_class=HTMLResponse)

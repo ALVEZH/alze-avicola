@@ -97,6 +97,22 @@ sudo chown root:postgres /etc/avicola-respaldo.env
 sudo chmod 640 /etc/avicola-respaldo.env
 ```
 
+Y necesita **leer las fotos**, que son `440 avicola:avicola`. Sin este paso el tar de fotos sale
+vacío cada noche —así estuvo hasta el 2026-10-22— y `respaldo.sh` lo reporta en ROJO. El grupo
+se le da sólo a la unidad, no al usuario `postgres` del sistema:
+
+```sh
+sudo mkdir -p /etc/systemd/system/avicola-respaldo.service.d
+sudo tee /etc/systemd/system/avicola-respaldo.service.d/fotos.conf > /dev/null <<'EOF'
+[Service]
+SupplementaryGroups=avicola
+ReadOnlyPaths=/opt/avicola/herramientas /opt/avicola/.npm
+EOF
+sudo systemctl daemon-reload
+sudo systemctl start avicola-respaldo.service
+sudo journalctl -u avicola-respaldo.service -n 12 --no-pager   # debe decir «cuadra con el disco»
+```
+
 ## 6 · La credencial del modelo
 
 Sin llave de API — la suscripción no genera factura:
