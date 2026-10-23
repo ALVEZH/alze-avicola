@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict loCBfhGp5fNwPd51nE7vKilkNGP3m7QPgJGScIopHgIUYIqx3ZweRHDjOXWwkCq
+\restrict alzeavicolaesquema
 
 -- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
@@ -3350,5 +3350,5 @@ ALTER TABLE ONLY app.usuario
 -- PostgreSQL database dump complete
 --
 
-\unrestrict loCBfhGp5fNwPd51nE7vKilkNGP3m7QPgJGScIopHgIUYIqx3ZweRHDjOXWwkCq
+\unrestrict alzeavicolaesquema
 
