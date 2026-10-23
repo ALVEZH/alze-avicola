@@ -152,7 +152,7 @@ LISTA=$(cut -f1 "$TMP/pendientes.txt" | tr '\n' ' ')
 # shellcheck disable=SC2086
 git archive --format=tar "$REF" -- $LISTA despliegue/aplicar-en-servidor.sh herramientas/ensayo \
     > "$TMP/paquete.tar" || { echo "NO SE PUDO ARMAR EL PAQUETE DESDE GIT. No se tocó nada."; exit 2; }
-CARPETA=/root/avicola-despliegues/$COMMIT-$(date +%Y%m%d-%H%M%S)
+CARPETA=/root/avicola-despliegues/$COMMIT-$(date -u +%Y%m%d-%H%M%SZ)   # UTC, como el servidor
 "${SSH[@]}" "$SERVIDOR" "mkdir -p -m 700 /root/avicola-despliegues && mkdir -m 700 $CARPETA" </dev/null &&
 "${SCP[@]}" "$TMP/paquete.tar" "$TMP/pendientes.txt" "$SERVIDOR:$CARPETA/" || {
     echo "NO SE PUDO MANDAR EL PAQUETE. No se tocó nada."; exit 2; }
