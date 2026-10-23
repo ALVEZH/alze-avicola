@@ -30,7 +30,8 @@ piezas se produjeron, cuántas unidades reportaron y cuántas están firmadas.
 - Pulsa **«Doy OK»**. Te lleva sola a la siguiente.
 
 **5. Cierra el día.** Cuando no quede ninguna pendiente aparece **«Cerrar el día y
-firmar»**. Elige quién firma como responsable si no eres tú. Ahí los datos dejan de ser
+firmar»**. Elige quién firma como responsable si no eres tú. Si tu usuario no está ligado a
+ninguna persona del catálogo, el sistema te pide elegirla. Ahí los datos dejan de ser
 provisionales.
 
 ---
@@ -40,6 +41,7 @@ provisionales.
 | Lo que ves | Qué hacer |
 |---|---|
 | **No llegó ninguna foto** | Mira *Imágenes*: dice cuándo fue el último aviso de WhatsApp. Si lleva horas mudo, avisa a sistemas — puede estar caído el receptor y **las fotos de esas horas se pierden** |
+| **Tienes la foto pero no entró por el grupo** | Súbela en *Imágenes* → **Cargar a mano** (perfil Operador). Entra por el mismo camino que las del grupo: se guarda intacta, se mide y queda pendiente de interpretar |
 | **Una foto no se puede leer** | En *Imágenes*, botón **«No se lee»**. Queda contada en *Calidad de foto* con quién la mandó, y pídele que la repita |
 | **El modelo dejó muchas celdas vacías** | Normal si la foto salió movida o de lado. Cotéjala a mano y revisa *Calidad de foto* para ver si esa sección repite el problema |
 | **Un número no cuadra con el papel** | Corrígelo en la captura. Todo lo demás —el tablero, el reporte, el Excel— se rehace solo |
@@ -59,7 +61,7 @@ provisionales.
 ## Una vez al mes
 
 - **Exportar** el mes de cada sección y guardarlo donde se archiva.
-- Comprobar en *Tareas* que el respaldo diario siguió corriendo.
+- Comprobar en *Bitácora* que cada noche aparece **«Respaldo verificado: restaura y cuadra»**. Si alguna dice **«Respaldo incompleto»**, la base sí se respaldó pero las fotos no: avisa a sistemas. El respaldo no aparece en *Tareas*: lo corre el servidor, no la aplicación.
 
 ---
 
