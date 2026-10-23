@@ -46,11 +46,23 @@ revés.**
 2. Se prueba en la copia desechable con `herramientas/ensayo/` —primero con el código de antes,
    donde la prueba nueva **tiene que fallar**, después con el nuevo—.
 3. Entra a `main` con **merge**.
-4. El servidor se actualiza con lo que está en `main`, con respaldo previo de lo que se
-   sobrescribe, y se comprueba que quedó igual a git.
+4. El servidor se actualiza **desde `origin/main`**, con el guion:
 
-Todavía no hay un guion que despliegue desde git; mientras no exista, el paso 4 se hace a mano
-desde un checkout limpio de `main`, nunca desde una carpeta de trabajo.
+```sh
+bash despliegue/desplegar-desde-git.sh                 # dice qué haría; no toca nada
+bash despliegue/desplegar-desde-git.sh --solo-ensayo   # prueba el candidato en una copia desechable
+bash despliegue/desplegar-desde-git.sh --va            # despliega
+```
+
+Lo que manda sale de `git archive`, nunca del disco. Antes de tocar producción levanta el
+código candidato en una copia desechable de la base y le pide `/salud`; si no contesta, se
+detiene. Respalda lo que va a pisar (con su `revertir.sh`), reinicia `avicola`, y sólo si
+`/salud` contesta escribe el sello `/opt/avicola/.corriendo-produccion` con el commit que
+arrancó. Al final vuelve a comparar todo: termina en VERDE sólo si el servidor es `main` byte
+por byte. No borra nada ni aplica `.sql` a la base. Se corre desde Git Bash con la llave de
+root de la VM: el servidor no puede leer el repositorio.
+
+Para probar un commit que todavía no está en `main`: `REF=<commit> bash despliegue/desplegar-desde-git.sh --solo-ensayo`.
 
 **Cuatro cosas que no cambian aunque haya git:** no se usa `apt` en `10.0.0.9`; ningún secreto va
 en la línea de comandos; se respalda antes de sobrescribir; y al cerrar cada bloque de trabajo
