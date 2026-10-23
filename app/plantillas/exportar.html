@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% block titulo %}Exportar{% endblock %}{% block cuerpo %}
+<h1>Exportar a Excel</h1>
+<p class="sub">El archivo sale con la <b>misma estructura del libro que ya usa la sección</b>
+—una hoja por parvada, los grupos PRODUCCION, ROTO 1, ROTO 2, MANCHADO, FRAGIL 1, FRAGIL 2, YEMA,
+B1 y EXTRA, con sus columnas C, R y %— para que se pueda pegar en el libro de siempre sin recortar
+nada.</p>
+
+<div class="aviso b">Además trae una hoja <b>«Origen del dato»</b> que el Excel de siempre no puede
+tener: dice, renglón por renglón, de qué reporte salió el número y si alguien lo firmó. Sin esa hoja,
+un dato revisado y uno que nadie ha visto se ven exactamente igual.</div>
+
+<h2>Elige la unidad</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Nombre</th><th class="n">Días capturados</th>
+<th>Desde</th><th>Hasta</th><th></th></tr></thead><tbody>
+{% for un in unidades %}<tr>
+<td><code>{{ un.unidad_id }}</code></td>
+<td class="ayuda">{{ un.nombre }}</td>
+<td class="n">{{ un.dias }}</td>
+<td class="ayuda">{{ un.desde.strftime('%d/%m/%Y') if un.desde else '—' }}</td>
+<td class="ayuda">{{ un.hasta.strftime('%d/%m/%Y') if un.hasta else '—' }}</td>
+<td style="white-space:nowrap;text-align:right">
+{% if un.dias %}
+  <form method="get" action="/exportar/produccion.xlsx" style="display:flex;gap:6px;align-items:center;justify-content:flex-end">
+    <input type="hidden" name="unidad" value="{{ un.unidad_id }}">
+    <input type="date" name="desde" class="ed" style="width:150px" value="{{ un.desde }}">
+    <input type="date" name="hasta" class="ed" style="width:150px" value="{{ un.hasta }}">
+    <button class="sec mini">Descargar</button>
+  </form>
+{% else %}<span class="ayuda">sin datos que exportar</span>{% endif %}
+</td></tr>{% endfor %}
+</tbody></table></div>
+
+<h2>Qué trae el archivo</h2>
+<div class="tarjeta"><ul class="ayuda" style="margin:0;padding-left:20px;line-height:1.9">
+<li><b>Una hoja por parvada</b> («C 1», «C 1.1», …), con un renglón por día.</li>
+<li><b>TOT</b>: piezas y cajas por día, cuántas parvadas reportaron, cuántas piezas quedaron sin
+desglosar y si el día está firmado completo.</li>
+<li><b>Origen del dato</b>: el reporte del que salió cada renglón y su estado.</li>
+<li><b>Cómo se armó</b>: las convenciones que se respetaron y las diferencias que conviene revisar
+con la sección.</li>
+</ul></div>
+
+<h2>Dos cosas que el archivo dice y conviene leer</h2>
+<div class="tarjeta"><p class="ayuda" style="margin:0">
+<b>Las celdas vacías no son ceros.</b> Una celda en blanco quiere decir que no hay base para medir
+ese dato, no que valga cero. Rellenarlas con cero cambiaría los promedios.<br><br>
+<b>Primera más segunda puede no sumar el total.</b> La diferencia está en la columna «SIN DESGLOSAR»
+de la hoja TOT: son piezas que el papel declara en su renglón de TOTAL pero no reparte por tipo,
+normalmente porque el bloque derecho de la hoja vino corrido o ilegible. No se reparten entre los
+tipos porque eso sería inventar.</p></div>
+{% endblock %}

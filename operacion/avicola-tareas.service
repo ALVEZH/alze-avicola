@@ -1,0 +1,32 @@
+[Unit]
+Description=ALZE Avicola - planificador de tareas
+After=network.target postgresql.service
+PartOf=avicola.service
+
+[Service]
+Type=simple
+User=avicola
+Group=avicola
+WorkingDirectory=/opt/avicola/app
+ExecStart=/opt/avicola/venv/bin/python /opt/avicola/app/planificador.py
+Restart=always
+RestartSec=10
+
+# Prioridad baja: Odoo y el sitio web van primero, siempre.
+Nice=15
+CPUWeight=20
+IOSchedulingClass=idle
+MemoryMax=1G
+
+# Endurecimiento basico
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/opt/avicola
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

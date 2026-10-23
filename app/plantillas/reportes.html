@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block titulo %}Reportes{% endblock %}{% block cuerpo %}
+<h1>Reportes</h1><p class="sub">Cada renglón es una foto de reporte transcrita. Ninguno es dato real hasta que Control de Producción lo firma.</p>
+<div class="tabla"><table><thead><tr><th>Reporte</th><th>Unidad</th><th>Fecha</th><th>Casetas</th>
+<th class="n">Errores</th><th>Estado</th><th>Origen</th></tr></thead><tbody>
+{% for f in filas %}<tr><td><code>{{ f.reporte_id }}</code></td><td>{{ f.unidad_nombre }}</td>
+<td>{{ f.fecha.strftime('%d/%m/%Y') }}</td><td class="n">{{ f.n_casetas_leidas or '—' }}</td>
+<td class="n">{% if f.errores %}<span class="eti er">{{ f.errores }}</span>{% else %}0{% endif %}</td>
+<td>{% if f.estado=='validado' %}<span class="eti ok">validado</span>
+{% elif f.estado=='rechazado' %}<span class="eti er">rechazado</span>
+{% else %}<span class="eti wa">{{ f.estado|replace('_',' ') }}</span>{% endif %}</td>
+<td class="ayuda">{{ f.archivo_origen }}</td></tr>{% endfor %}
+{% if not filas %}<tr><td colspan="7" class="ayuda">Todavía no hay reportes transcritos.</td></tr>{% endif %}
+</tbody></table></div>{% endblock %}

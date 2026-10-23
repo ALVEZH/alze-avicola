@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% block titulo %}Wiki{% endblock %}{% block cuerpo %}
+<h1>Wiki</h1>
+<p class="sub">Todo lo que hay que saber del sistema, servido desde el propio sistema.
+La documentación que vive en la máquina de alguien no la lee nadie.</p>
+
+<div class="rejilla">
+<div class="dato"><div class="t">Para operar</div>
+  <div class="n" style="font-size:16px"><a href="/guia">Guía con capturas</a></div>
+  <div class="ayuda">Una sección por pantalla, con imagen</div></div>
+<div class="dato"><div class="t">Conceptos</div>
+  <div class="n" style="font-size:16px"><a href="/manual">Manual</a></div>
+  <div class="ayuda">Cómo funciona y por qué así</div></div>
+<div class="dato"><div class="t">Trabajo diario</div>
+  <div class="n" style="font-size:16px"><a href="/dia">Día a día</a></div>
+  <div class="ayuda">Cotejar y cerrar el día</div></div>
+</div>
+
+<h2>Documentación técnica</h2>
+<p class="ayuda" style="margin-top:-8px">Casi toda se <b>genera leyendo el sistema</b>, no se
+escribe a mano: así no puede envejecer en silencio.
+{% if puede_regenerar %}
+<form method="post" action="/wiki/regenerar" style="display:inline;margin-left:8px">
+  <button class="sec mini">Regenerar desde el sistema</button></form>{% endif %}</p>
+
+<div class="tabla"><table><thead><tr><th>Documento</th><th>De qué trata</th>
+<th class="n">Tamaño</th><th>Actualizado</th></tr></thead><tbody>
+{% for d in docs %}<tr>
+<td>{% if d.hay %}<a href="/wiki/{{ d.clave }}"><b>{{ d.titulo }}</b></a>
+    {% else %}<b>{{ d.titulo }}</b> <span class="eti wa">falta</span>{% endif %}</td>
+<td class="ayuda">{{ d.resumen }}</td>
+<td class="n">{% if d.hay %}{{ (d.bytes / 1024)|round|int }} KB{% else %}—{% endif %}</td>
+<td class="ayuda">{% if d.cuando %}{{ d.cuando.strftime('%d/%m/%Y %H:%M') }} UTC
+    {% else %}—{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+
+<h2>Las reglas del negocio que no se rompen</h2>
+<div class="tarjeta"><ul class="ayuda" style="margin:0;padding-left:20px;line-height:1.9">
+<li><b>La parvada es la unidad de análisis</b>, no la caseta.</li>
+<li><b>Caja de 360 piezas, salvo EXTRA que es de 240.</b></li>
+<li><b>«Blanco» significa huevo bueno</b>, no huevo de color blanco. <b>B1 es de primera.</b></li>
+<li><b>Un null significa «no hay base para medir», nunca cero.</b></li>
+<li><b>Nada es real hasta que Control de Producción lo firma.</b></li>
+<li><b>Cotejar y firmar son dos actos distintos.</b></li>
+<li><b>Lo que no se lee con certeza se deja vacío y marcado.</b> Nunca se adivina.</li>
+</ul></div>
+{% endblock %}

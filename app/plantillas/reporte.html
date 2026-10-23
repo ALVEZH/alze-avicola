@@ -1,0 +1,130 @@
+{% extends "base.html" %}{% block titulo %}Reporte {{ dia }}{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/dia">Día a día</a> / <a href="/dia/{{ dia }}">{{ dia.strftime('%d/%m/%Y') }}</a> / Reporte</p>
+<h1>Reporte de producción diaria</h1>
+<p class="sub">{{ dia|fecha_larga }} · Unión Agropecuaria ALZE.
+Es el mismo contenido del formato de papel, con lo que el sistema tiene capturado. El tablero
+responde «cómo vamos»; este reporte responde «qué dijo el papel de este día».</p>
+
+{% if provisional %}
+<div class="aviso w"><b>Reporte provisional.</b> Al menos un renglón no está firmado por Control de
+Producción. Se puede leer e imprimir, pero todavía no es un dato real.</div>
+{% elif resumen and resumen.cerrado %}
+<div class="aviso b">Día cerrado el {{ resumen.cerrado_en.strftime('%d/%m/%Y %H:%M') }} UTC por
+<b>{{ resumen.cerrado_por }}</b>.</div>
+{% endif %}
+
+<h2>Existencia de aves</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Parvada</th><th>Raza</th><th class="n">Edad</th>
+<th class="n">Ex. inicial</th><th class="n">Entradas</th><th class="n">Mortalidad</th>
+<th class="n">Salidas</th><th class="n">Ex. final</th><th class="n">% mort.</th></tr></thead><tbody>
+{% for f in filas %}<tr>
+<td><code>{{ f.unidad_id }}</code></td><td>{{ f.parvada }}</td>
+<td class="ayuda">{{ f.raza or '—' }}</td><td class="n">{{ f.edad_semanas }}</td>
+<td class="n">{{ '{:,}'.format(f.ex_inicial) if f.ex_inicial is not none else '—' }}</td>
+<td class="n">{{ f.entradas if f.entradas else '—' }}</td>
+<td class="n">{{ f.mortalidad if f.mortalidad is not none else '—' }}</td>
+<td class="n">{{ f.salidas if f.salidas else '—' }}</td>
+<td class="n">{{ '{:,}'.format(f.ex_final) if f.ex_final is not none else '—' }}</td>
+<td class="n">{{ f.pct_mortalidad if f.pct_mortalidad is not none else '—' }}</td>
+</tr>{% endfor %}
+<tr style="font-weight:600;border-top:2px solid var(--linea)">
+<td colspan="4">TOTAL</td>
+<td class="n">{{ '{:,}'.format(totales.ex_inicial) if totales.ex_inicial is not none else '—' }}</td>
+<td class="n">{{ totales.entradas if totales.entradas else '—' }}</td>
+<td class="n">{{ totales.mortalidad if totales.mortalidad is not none else '—' }}</td>
+<td class="n">{{ totales.salidas if totales.salidas else '—' }}</td>
+<td class="n">{{ '{:,}'.format(totales.ex_final) if totales.ex_final is not none else '—' }}</td>
+<td class="n">&mdash;</td></tr>
+{% if not filas %}<tr><td colspan="10" class="ayuda">Sin datos capturados ese día.</td></tr>{% endif %}
+</tbody></table></div>
+
+<h2>Producción</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Parvada</th><th class="n">Bueno</th>
+<th class="n">B1</th><th class="n">Extra</th><th class="n">Roto 1</th><th class="n">Roto 2</th>
+<th class="n">Manchado</th><th class="n">Frágil 1</th><th class="n">Frágil 2</th><th class="n">Yema</th>
+<th class="n">Sin desglosar</th><th class="n">TOTAL</th><th class="n">% postura</th>
+</tr></thead><tbody>
+{% for f in filas %}<tr>
+<td><code>{{ f.unidad_id }}</code></td><td>{{ f.parvada }}</td>
+{% for c in ('bueno_piezas','b1_piezas','extra_piezas','roto1_piezas','roto2_piezas',
+             'manchado_piezas','fragil1_piezas','fragil2_piezas','yema_piezas') %}
+<td class="n">{{ '{:,}'.format(f[c]) if f[c] is not none else '—' }}</td>
+{% endfor %}
+<td class="n">{% if f.sin_desglosar_piezas %}<span class="eti wa">{{ '{:,}'.format(f.sin_desglosar_piezas) }}</span>
+    {% else %}0{% endif %}</td>
+<td class="n"><b>{{ '{:,}'.format(f.piezas_total) if f.piezas_total is not none else '—' }}</b></td>
+<td class="n">{{ f.pct_prod_calculado if f.pct_prod_calculado is not none else '—' }}</td>
+</tr>{% endfor %}
+<tr style="font-weight:600;border-top:2px solid var(--linea)">
+<td colspan="2">TOTAL</td>
+{% for c in ('bueno_piezas','b1_piezas','extra_piezas','roto1_piezas','roto2_piezas',
+             'manchado_piezas','fragil1_piezas','fragil2_piezas','yema_piezas',
+             'sin_desglosar_piezas','piezas_total') %}
+<td class="n">{{ '{:,}'.format(totales[c]) if totales[c] is not none else '—' }}</td>
+{% endfor %}
+<td class="n">{{ totales.pct_postura if totales.pct_postura is not none else '—' }}</td></tr>
+{% if not filas %}<tr><td colspan="14" class="ayuda">Sin datos capturados ese día.</td></tr>{% endif %}
+</tbody></table></div>
+{% if totales.sin_desglosar_piezas %}
+<p class="ayuda">Los tipos no suman el TOTAL: hay
+<b>{{ '{:,}'.format(totales.sin_desglosar_piezas) }}</b> pieza(s) que el papel declara en su renglón de
+TOTAL pero no reparte por tipo. No se reparten a ojo.</p>
+{% endif %}
+
+<h2>Alimento</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Parvada</th><th class="n">Consumo (kg)</th>
+<th class="n">Aves</th><th class="n">g por ave</th></tr></thead><tbody>
+{% for f in filas %}<tr>
+<td><code>{{ f.unidad_id }}</code></td><td>{{ f.parvada }}</td>
+<td class="n">{{ '%.1f'|format(f.alimento_kg) if f.alimento_kg is not none else '—' }}</td>
+<td class="n">{{ '{:,}'.format(f.ex_final) if f.ex_final else '—' }}</td>
+<td class="n">{% if f.alimento_kg and f.ex_final %}{{ '%.1f'|format(f.alimento_kg * 1000 / f.ex_final) }}
+    {% else %}&mdash;{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% if silos %}
+<div class="tabla"><table><thead><tr><th>Silo</th><th>Unidad</th><th>Tipo</th>
+<th class="n">Ex. inicial</th><th class="n">Entrada</th><th class="n">Consumo</th>
+<th class="n">Ex. final</th></tr></thead><tbody>
+{% for s in silos %}<tr>
+<td><code>{{ s.silo_id }}</code></td><td>{{ s.unidad_id }}</td>
+<td class="ayuda">{{ s.tipo_alimento or '—' }}</td>
+<td class="n">{{ s.ex_inicial_kg if s.ex_inicial_kg is not none else '—' }}</td>
+<td class="n">{{ s.entrada_kg if s.entrada_kg is not none else '—' }}</td>
+<td class="n">{{ s.consumo_kg if s.consumo_kg is not none else '—' }}</td>
+<td class="n">{{ s.ex_final_kg if s.ex_final_kg is not none else '—' }}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+
+<h2>Envase</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Envase</th><th class="n">Ex. inicial</th>
+<th class="n">Recibido</th><th class="n">Consumo</th><th class="n">Ex. final</th>
+</tr></thead><tbody>
+{% for e in envases %}<tr>
+<td><code>{{ e.unidad_id }}</code></td><td>{{ e.nombre or e.tipo_envase }}</td>
+<td class="n">{{ e.ex_inicial if e.ex_inicial is not none else '—' }}</td>
+<td class="n">{{ e.recibido if e.recibido is not none else '—' }}</td>
+<td class="n">{{ e.consumo if e.consumo is not none else '—' }}</td>
+<td class="n">{{ e.ex_final if e.ex_final is not none else '—' }}</td>
+</tr>{% endfor %}
+{% if not envases %}<tr><td colspan="6" class="ayuda">Sin envases capturados ese día.</td></tr>{% endif %}
+</tbody></table></div>
+
+<h2>De dónde salió</h2>
+<div class="tabla"><table><thead><tr><th>Reporte</th><th>Unidad</th><th>Encargado</th>
+<th>Cotejó</th><th>Estado</th><th></th></tr></thead><tbody>
+{% for r in reportes %}<tr>
+<td><code>{{ r.reporte_id }}</code></td><td>{{ r.unidad }}</td>
+<td class="ayuda">{{ r.encargado or '—' }}</td>
+<td class="ayuda">{{ r.cotejado_por or 'nadie todavía' }}</td>
+<td>{% if r.estado == 'validado' %}<span class="eti ok">firmado</span>
+    {% else %}<span class="eti wa">{{ r.estado }}</span>{% endif %}</td>
+<td style="white-space:nowrap;text-align:right">
+  <a class="boton sec mini" href="/validacion/{{ r.reporte_id }}">Ver captura</a>
+  {% if r.imagen_id %}<a class="boton sec mini" href="/imagenes/{{ r.imagen_id }}/archivo" target="_blank">Foto</a>{% endif %}
+</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="ayuda">Cada cifra de este reporte se puede seguir hasta la foto del papel. Si un número no
+cuadra, se corrige en la captura y el reporte se rehace solo.</p>
+{% endblock %}

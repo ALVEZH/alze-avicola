@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block titulo %}Contraseña{% endblock %}{% block cuerpo %}
+<h1>Cambiar contraseña</h1>
+<p class="sub">{% if u.debe_cambiar_clave %}Es tu primer acceso. Define una contraseña propia antes de continuar.{% else %}Cambia tu contraseña cuando quieras.{% endif %}</p>
+{% if ok %}<div class="aviso b">Contraseña actualizada. Se cerraron tus otras sesiones. <a href="/panel">Ir al inicio</a></div>{% endif %}
+{% if error %}<div class="aviso w">{{ error }}</div>{% endif %}
+<div class="tarjeta" style="max-width:430px">
+<form method="post">
+<div class="campo"><label>Contraseña actual</label><input name="actual" type="password" required autocomplete="current-password"></div>
+<div class="campo"><label>Nueva contraseña</label><input name="nueva" type="password" required autocomplete="new-password">
+<div class="ayuda">Mínimo 10 caracteres, con letras y números.</div></div>
+<div class="campo"><label>Repetir la nueva</label><input name="repetir" type="password" required autocomplete="new-password"></div>
+<button>Guardar</button></form></div>{% endblock %}

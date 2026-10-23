@@ -1,0 +1,15 @@
+[Unit]
+Description=ALZE Avicola - respaldo verificado
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+EnvironmentFile=/etc/avicola-respaldo.env
+Environment=DESTINO=/opt/avicola/respaldos
+Environment=DIAS=14
+ExecStart=/opt/avicola/respaldo.sh
+Nice=15
+IOSchedulingClass=idle
+StandardOutput=journal
+StandardError=journal

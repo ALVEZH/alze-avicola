@@ -1,0 +1,54 @@
+{% extends "base.html" %}{% block titulo %}{{ c.titulo }}{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/catalogos">Catalogos</a> / {{ c.titulo }}</p>
+<h1>{{ c.titulo }}</h1><p class="sub">{{ c.desc }}</p>
+{% if puede_editar %}<p style="margin:-10px 0 18px"><a class="boton sec mini" href="/catalogos/{{ clave }}/importar">Importar desde archivo</a></p>{% endif %}
+<p class="ayuda" style="margin-bottom:14px"><b>{{ total }}</b> registro(s)
+{%- if total > 500 %} &mdash; se muestran los primeros 500{% endif %}
+{%- if not puede_editar %} &middot; <span class="eti gr">solo lectura</span>{% endif %}</p>
+<div class="tabla"><table><thead><tr>
+{% for col in c.cols %}<th>{{ col[1] }}</th>{% endfor %}{% if puede_editar %}<th></th>{% endif %}
+</tr></thead><tbody>
+{% for f in filas %}
+{% set idx = loop.index %}
+<tr>
+{% for col in c.cols %}
+<td{% if col[2] in ('entero','decimal') %} class="n"{% endif %}>
+{% if puede_editar and col[4] %}
+  {% if col[2]=='booleano' %}
+    <select name="campo_{{ col[0] }}" form="frm{{ idx }}" class="ed">
+      <option value="true" {% if f[col[0]] %}selected{% endif %}>Si</option>
+      <option value="false" {% if not f[col[0]] %}selected{% endif %}>No</option></select>
+  {% elif col[2]=='opcion' %}
+    <select name="campo_{{ col[0] }}" form="frm{{ idx }}" class="ed"><option value=""></option>
+      {% for o in col[3].split('|') %}<option {% if f[col[0]]==o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+  {% elif col[2]=='fk' %}
+    <select name="campo_{{ col[0] }}" form="frm{{ idx }}" class="ed"><option value=""></option>
+      {% for o in fks[col[0]] %}<option value="{{ o.id }}" {% if f[col[0]]==o.id %}selected{% endif %}>{{ o.id }}</option>{% endfor %}</select>
+  {% else %}
+    <input name="campo_{{ col[0] }}" form="frm{{ idx }}" class="ed"
+      value="{{ f[col[0]] if f[col[0]] is not none else '' }}"
+      {% if col[2]=='fecha' %}type="date"{% elif col[2]=='entero' %}type="number" step="1"{% elif col[2]=='decimal' %}type="number" step="0.01"{% endif %}>
+  {% endif %}
+{% else %}
+  {% if col[2]=='booleano' %}{% if f[col[0]] %}<span class="eti ok">si</span>{% else %}<span class="eti gr">no</span>{% endif %}
+  {% elif f[col[0]] is none %}<span class="ayuda">&mdash;</span>
+  {% else %}{{ f[col[0]] }}{% endif %}
+{% endif %}
+</td>{% endfor %}
+{% if puede_editar %}<td style="white-space:nowrap">
+  <form method="post" id="frm{{ idx }}" style="margin:0"></form>
+  {% for k in c.pk %}<input type="hidden" name="pk_{{ k }}" value="{{ f[k] }}" form="frm{{ idx }}">{% endfor %}
+  <input type="hidden" name="accion" value="editar" form="frm{{ idx }}">
+  <button class="sec mini" form="frm{{ idx }}">Guardar</button></td>{% endif %}
+</tr>{% endfor %}
+{% if not filas %}<tr><td colspan="20" class="ayuda">Sin registros. Captura el primero abajo.</td></tr>{% endif %}
+</tbody></table></div>
+{% if puede_editar %}<h2>Agregar registro</h2><div class="tarjeta"><form method="post">
+<input type="hidden" name="accion" value="crear"><div class="fila2">
+{% for col in c.cols %}<div class="campo"><label>{{ col[1] }}{% if col[0] in c.pk %} *{% endif %}</label>
+{% if col[2]=='booleano' %}<select name="campo_{{ col[0] }}"><option value="true">Si</option><option value="false">No</option></select>
+{% elif col[2]=='opcion' %}<select name="campo_{{ col[0] }}"><option value=""></option>{% for o in col[3].split('|') %}<option>{{ o }}</option>{% endfor %}</select>
+{% elif col[2]=='fk' %}<select name="campo_{{ col[0] }}"><option value=""></option>{% for o in fks[col[0]] %}<option value="{{ o.id }}">{{ o.id }} &mdash; {{ o.txt }}</option>{% endfor %}</select>
+{% else %}<input name="campo_{{ col[0] }}"
+ {% if col[2]=='fecha' %}type="date"{% elif col[2]=='entero' %}type="number" step="1"{% elif col[2]=='decimal' %}type="number" step="0.01"{% endif %}>{% endif %}
+</div>{% endfor %}</div><button>Agregar</button></form></div>{% endif %}{% endblock %}

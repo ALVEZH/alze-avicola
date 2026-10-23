@@ -1,0 +1,93 @@
+{% extends "base.html" %}{% block titulo %}Calidad de foto{% endblock %}{% block cuerpo %}
+<h1>Calidad de foto</h1>
+<p class="sub">El sistema no puede enseñar a nadie a tomar una foto: eso es una conversación con la
+gente de campo. Lo que sí puede es decir <b>con datos</b> de quién vienen las fotos que no se pueden
+leer, para que esa conversación deje de ser una opinión.</p>
+
+<div class="rejilla">
+<div class="dato"><div class="t">Fotos ({{ dias }} días)</div><div class="n">{{ resumen.total }}</div></div>
+<div class="dato ok"><div class="t">Buenas</div><div class="n">{{ resumen.buena }}</div></div>
+<div class="dato wa"><div class="t">Regulares</div><div class="n">{{ resumen.regular }}</div></div>
+<div class="dato er"><div class="t">Malas</div><div class="n">{{ resumen.mala }}</div></div>
+</div>
+
+<div class="aviso b">Se miden <b>dos cosas distintas</b>. La <b>calidad técnica</b> —resolución y
+nitidez— se mide al recibir la foto, no cuesta nada y sirve aunque la interpretación nunca corra.
+La <b>calidad de lectura</b> es en cuántas celdas las dos lecturas independientes no coincidieron;
+solo existe si la foto ya se leyó. Una foto puede estar nítida y aun así no dejarse leer porque la
+letra está encimada, y al revés.</div>
+
+<p class="ayuda">Umbrales vigentes: menos de <b>{{ umbrales.megapixeles }} MP</b> o nitidez bajo
+<b>{{ umbrales.nitidez }}</b> se marca como regular; más de <b>{{ umbrales.dudas }}</b> celdas en duda
+se cuenta como mala. Se ajustan en <a href="/configuracion">Configuración → Calidad de foto</a>.
+Ninguna foto se rechaza por estos números: solo se marca.</p>
+
+{% if sin_medir %}
+<div class="aviso w">Hay <b>{{ sin_medir }}</b> foto(s) que entraron antes de que existiera esta
+medición, así que no tienen resolución ni nitidez.
+{% if puede_marcar %}<form method="post" action="/calidad/medir" style="display:inline;margin-left:8px">
+<button class="sec mini">Medirlas ahora</button></form>{% endif %}</div>
+{% endif %}
+
+<h2>Por encargado</h2>
+<p class="ayuda" style="margin-top:-8px">Quien firma el papel. Si el reporte todavía no se ha leído,
+se usa quien mandó la foto por WhatsApp.</p>
+<div class="tabla"><table><thead><tr><th>Encargado</th><th class="n">Fotos</th><th class="n">Buenas</th>
+<th class="n">Regulares</th><th class="n">Malas</th><th class="n">Sin leer</th>
+<th class="n">% malas</th></tr></thead><tbody>
+{% for c in por_encargado %}<tr>
+<td>{{ c.clave }}</td><td class="n">{{ c.total }}</td>
+<td class="n">{{ c.buena }}</td><td class="n">{{ c.regular }}</td>
+<td class="n">{% if c.mala %}<span class="eti er">{{ c.mala }}</span>{% else %}0{% endif %}</td>
+<td class="n ayuda">{{ c.sin_leer }}</td>
+<td class="n">{% if c.pct_mala is none %}<span class="ayuda">&mdash;</span>
+    {% elif c.pct_mala > 20 %}<span class="eti er">{{ c.pct_mala }}%</span>
+    {% elif c.pct_mala > 0 %}<span class="eti wa">{{ c.pct_mala }}%</span>
+    {% else %}<span class="eti ok">0%</span>{% endif %}</td>
+</tr>{% endfor %}
+{% if not por_encargado %}<tr><td colspan="7" class="ayuda">Todavía no hay fotos que medir.</td></tr>{% endif %}
+</tbody></table></div>
+
+<h2>Por unidad</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th class="n">Fotos</th><th class="n">Buenas</th>
+<th class="n">Regulares</th><th class="n">Malas</th><th class="n">Sin leer</th>
+<th class="n">% malas</th></tr></thead><tbody>
+{% for c in por_unidad %}<tr>
+<td><code>{{ c.clave }}</code></td><td class="n">{{ c.total }}</td>
+<td class="n">{{ c.buena }}</td><td class="n">{{ c.regular }}</td>
+<td class="n">{% if c.mala %}<span class="eti er">{{ c.mala }}</span>{% else %}0{% endif %}</td>
+<td class="n ayuda">{{ c.sin_leer }}</td>
+<td class="n">{% if c.pct_mala is none %}<span class="ayuda">&mdash;</span>
+    {% elif c.pct_mala > 20 %}<span class="eti er">{{ c.pct_mala }}%</span>
+    {% elif c.pct_mala > 0 %}<span class="eti wa">{{ c.pct_mala }}%</span>
+    {% else %}<span class="eti ok">0%</span>{% endif %}</td>
+</tr>{% endfor %}
+{% if not por_unidad %}<tr><td colspan="7" class="ayuda">Todavía no hay fotos que medir.</td></tr>{% endif %}
+</tbody></table></div>
+
+<h2>Las que más problema dieron</h2>
+<div class="tabla"><table><thead><tr><th>Recibida</th><th>Unidad</th><th>Encargado</th>
+<th class="n">MP</th><th class="n">Nitidez</th><th class="n">Celdas en duda</th>
+<th>Calidad</th><th>Por qué</th><th></th></tr></thead><tbody>
+{% for f in peores %}<tr>
+<td class="ayuda">{{ f.recibida_en.strftime('%d/%m %H:%M') }}</td>
+<td>{% if f.unidad_id %}<code>{{ f.unidad_id }}</code>{% else %}<span class="ayuda">&mdash;</span>{% endif %}</td>
+<td class="ayuda">{{ f.encargado or '—' }}</td>
+<td class="n">{{ f.megapixeles if f.megapixeles is not none else '—' }}</td>
+<td class="n">{{ f.nitidez if f.nitidez is not none else '—' }}</td>
+<td class="n">{% if f.discrepancias %}<span class="eti wa">{{ f.discrepancias }}</span>{% else %}0{% endif %}</td>
+<td>{% if f.calidad=='mala' %}<span class="eti er">mala</span>
+    {% else %}<span class="eti wa">regular</span>{% endif %}</td>
+<td class="ayuda">{{ f.motivos|join('; ') }}</td>
+<td><a class="boton sec mini" href="/imagenes/{{ f.imagen_id }}/archivo" target="_blank">Ver</a></td>
+</tr>{% endfor %}
+{% if not peores %}<tr><td colspan="9" class="ayuda">Ninguna foto dio problema en este periodo.</td></tr>{% endif %}
+</tbody></table></div>
+
+<h2>Qué hacer con esto</h2>
+<div class="tarjeta"><p class="ayuda" style="margin:0">
+Una foto <b>regular</b> normalmente sí se puede leer, pero cuesta más y se equivoca más seguido.
+Una foto <b>mala</b> hay que volver a tomarla. Cuando un encargado aparece arriba de la tabla varias
+semanas seguidas, el problema no es la foto de ese día: es cómo se está fotografiando el reporte, y eso
+se arregla hablando con él y mostrándole esta pantalla. El sistema no puede hacer esa parte.</p></div>
+{% endblock %}

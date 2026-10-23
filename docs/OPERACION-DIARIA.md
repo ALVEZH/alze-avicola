@@ -1,0 +1,80 @@
+# Operación diaria
+
+> Una hoja. Lo que hay que hacer cada mañana, en orden, y qué hacer si algo no está.
+
+## Cada mañana, en cinco minutos
+
+**1. Abre el sistema.** `avicola.uaalze.com`. Lo primero que ves es el tablero: cuántas
+piezas se produjeron, cuántas unidades reportaron y cuántas están firmadas.
+
+**2. Mira la cobertura.** En el tablero, «Reportaron» contra «Unidades activas».
+
+- ¿Falta alguna? Habla con esa sección antes de que se acumule.
+- **«Reportaron» y «Firmadas» son dos números distintos.** Que llegara el reporte no
+  quiere decir que alguien lo haya revisado.
+
+**3. Ve a Día a día** y abre el día de ayer.
+
+- Si dice **«sin interpretar»**, las fotos llegaron pero el modelo no las ha leído.
+  Ve a *Interpretación* y pulsa **«Interpretar las pendientes»**.
+- Si dice **«por cotejar»**, ya hay tabla que revisar. Sigue al paso 4.
+
+**4. Cotéjalas, una por una.** Pulsa «Cotejar el siguiente».
+
+- Compara la tabla contra la foto que está al lado.
+- Mira el panel de **Validaciones**: ahí salen las celdas que no se pudieron leer y
+  aquellas donde las dos lecturas no coincidieron.
+- Corrige lo que esté mal escrito.
+- **Si no lo puedes leer en la foto, déjalo vacío.** Un hueco se corrige después; un
+  número inventado se firma sin que nadie lo note.
+- Pulsa **«Doy OK»**. Te lleva sola a la siguiente.
+
+**5. Cierra el día.** Cuando no quede ninguna pendiente aparece **«Cerrar el día y
+firmar»**. Elige quién firma como responsable si no eres tú. Ahí los datos dejan de ser
+provisionales.
+
+---
+
+## Si algo no está
+
+| Lo que ves | Qué hacer |
+|---|---|
+| **No llegó ninguna foto** | Mira *Imágenes*: dice cuándo fue el último aviso de WhatsApp. Si lleva horas mudo, avisa a sistemas — puede estar caído el receptor y **las fotos de esas horas se pierden** |
+| **Una foto no se puede leer** | En *Imágenes*, botón **«No se lee»**. Queda contada en *Calidad de foto* con quién la mandó, y pídele que la repita |
+| **El modelo dejó muchas celdas vacías** | Normal si la foto salió movida o de lado. Cotéjala a mano y revisa *Calidad de foto* para ver si esa sección repite el problema |
+| **Un número no cuadra con el papel** | Corrígelo en la captura. Todo lo demás —el tablero, el reporte, el Excel— se rehace solo |
+| **El sistema marca un error raro** | Ve a *Bitácora*. Ahí está qué falló, dónde y cuándo, sin tener que llamar a nadie |
+| **Ya firmaste y estaba mal** | No se puede deshacer una firma desde la interfaz, a propósito. Habla con sistemas: queda registrado quién firmó y cuándo |
+
+---
+
+## Una vez por semana
+
+- **Calidad de foto**: mira la tabla por encargado. Si alguien aparece arriba varias
+  semanas seguidas, el problema no es la foto de ese día — es cómo está fotografiando.
+  Enséñale la pantalla.
+- **Tareas**: revisa que la bitácora no tenga corridas en rojo.
+- **Bitácora**: si hay errores acumulados, avisa.
+
+## Una vez al mes
+
+- **Exportar** el mes de cada sección y guardarlo donde se archiva.
+- Comprobar en *Tareas* que el respaldo diario siguió corriendo.
+
+---
+
+## Lo que el sistema nunca hace solo
+
+- **No firma.** Ni aunque todas las revisiones salgan bien.
+- **No rellena huecos.** Prefiere enseñarte una celda vacía.
+- **No reparte a ojo** las piezas que el papel declara pero no desglosa.
+- **No borra ni modifica la foto original.** Nunca.
+
+## A quién llamar
+
+| Para qué | Quién |
+|---|---|
+| Un dato mal capturado | Se corrige en la propia pantalla de captura |
+| El sistema no abre, o algo da error | Sistemas — y antes, mira *Bitácora* |
+| Una sección no manda fotos | El supervisor de esa sección |
+| Cambiar un umbral, un horario o una alerta | Configuración, con perfil de operador |

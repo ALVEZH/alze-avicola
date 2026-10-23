@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block titulo %}Auditoría{% endblock %}{% block cuerpo %}
+<h1>Auditoría</h1><p class="sub">Últimos 200 movimientos. Los valores marcados como secreto nunca se registran.</p>
+<div class="tabla"><table><thead><tr><th>Momento</th><th>Usuario</th><th>Acción</th><th>Entidad</th><th>Detalle</th></tr></thead><tbody>
+{% for f in filas %}<tr><td class="ayuda" style="white-space:nowrap">{{ f.momento.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+<td>{{ f.usuario_txt }}</td><td><code>{{ f.accion }}</code></td>
+<td>{{ f.entidad }}{% if f.llave %} <span class="ayuda">{{ f.llave }}</span>{% endif %}</td>
+<td class="ayuda">{% if f.antes %}<b>antes:</b> {{ f.antes }}{% endif %}
+{% if f.despues %} <b>después:</b> {{ f.despues }}{% endif %}</td></tr>{% endfor %}
+{% if not filas %}<tr><td colspan="5" class="ayuda">Sin movimientos todavía.</td></tr>{% endif %}
+</tbody></table></div>{% endblock %}

@@ -1,0 +1,99 @@
+{% extends "base.html" %}{% block titulo %}Interpretación{% endblock %}{% block cuerpo %}
+<h1>Interpretación de imágenes</h1>
+<p class="sub">Es la tarea que manda cada foto al modelo y la convierte en la capa cruda del reporte.
+Lo que el modelo no lee con certeza se queda vacío y marcado: un hueco visible se corrige,
+un número inventado se firma sin que nadie lo note.</p>
+
+<div class="rejilla">
+<div class="dato"><div class="t">Fotos por interpretar</div><div class="n">{{ pendientes }}</div></div>
+<div class="dato"><div class="t">Lecturas hechas</div><div class="n">{{ gasto.total }}</div></div>
+<div class="dato {% if gasto.hoy > aviso %}wa{% endif %}"><div class="t">Gasto de hoy</div>
+  <div class="n">${{ '%.2f'|format(gasto.hoy or 0) }}</div></div>
+<div class="dato"><div class="t">Últimos 30 días</div><div class="n">${{ '%.2f'|format(gasto.mes or 0) }}</div></div>
+</div>
+
+{% if not hay_llave %}
+<div class="aviso w"><b>No hay con qué hablarle al modelo.</b> {{ nota_credencial }}
+Mientras tanto las fotos se quedan esperando en <a href="/imagenes">Imágenes</a> — no se pierde
+ninguna. Hay dos caminos: <b>iniciar sesión en el servidor</b> con la cuenta de la suscripción
+(no genera factura nueva, consume el límite del plan) o poner una <b>llave de API</b> en
+<a href="/configuracion">Configuración → Interpretación</a> (se factura por uso).</div>
+{% elif fuente == 'suscripcion' %}
+<div class="aviso b"><b>Corriendo sobre la suscripción.</b> {{ nota_credencial }}
+No genera factura nueva; lo que consume es el límite del plan, así que si ese límite se agota la
+tarea se detiene hasta que la ventana reinicie.</div>
+{% elif gasto.hoy and gasto.hoy > aviso %}
+<div class="aviso w">El gasto de hoy (${{ '%.2f'|format(gasto.hoy) }}) pasó del aviso configurado
+(${{ '%.2f'|format(aviso) }}). No se detiene nada: solo se avisa.</div>
+{% endif %}
+
+{% if estado.corriendo %}
+<div class="aviso b">Hay una corrida en curso desde {{ estado.desde.strftime('%d/%m %H:%M') }} UTC,
+disparada por <b>{{ estado.por }}</b>. Recarga la página en un momento.</div>
+{% elif estado.ultimo %}
+<div class="aviso {% if estado.ultimo.estado == 'ok' %}b{% else %}w{% endif %}">
+Última corrida ({{ estado.ultimo.disparada_por }}, {{ estado.ultimo.inicio.strftime('%d/%m %H:%M') }} UTC):
+{{ estado.ultimo.procesadas }} transcritas, {{ estado.ultimo.fallidas }} fallidas.
+{{ (estado.ultimo.mensaje or '')[:200] }}</div>
+{% endif %}
+
+<h2>Cómo está configurada</h2>
+<div class="tabla"><table><tbody>
+<tr><th>Modelo</th><td><code>{{ modelo }}</code></td>
+    <td class="ayuda">El que lee la letra a mano. Uno más barato se equivoca más, y cada error cuesta una corrección.</td></tr>
+<tr><th>Esfuerzo</th><td><code>{{ esfuerzo }}</code></td>
+    <td class="ayuda">Cuánto piensa antes de responder. <code>high</code> para fotos difíciles.</td></tr>
+<tr><th>Doble lectura</th>
+    <td>{% if doble %}<span class="eti ok">activada</span>{% else %}<span class="eti wa">apagada</span>{% endif %}</td>
+    <td class="ayuda">Lee cada bloque dos veces por separado y compara. Donde no coinciden, el valor se deja
+    vacío y se marca con la regla R5. Cuesta el doble.</td></tr>
+<tr><th>Fotos por corrida</th><td>{{ lote }}</td>
+    <td class="ayuda">Tope por corrida, para que un error no se coma el presupuesto de un jalón.</td></tr>
+</tbody></table></div>
+<p class="ayuda">Todo esto se cambia en <a href="/configuracion">Configuración → Interpretación</a>.
+El horario en que corre sola se define en la <a href="/tareas">tarea programada</a>.</p>
+
+{% if puede_ejecutar %}
+<h2>Disparar a mano</h2>
+<div class="tarjeta"><form method="post" action="/interpretacion/ejecutar">
+  <button {% if estado.corriendo or not hay_llave %}disabled{% endif %}>Interpretar las pendientes</button>
+  <div class="ayuda" style="margin-top:8px">Toma hasta {{ lote }} fotos en estado «sin identificar» y las manda al
+  modelo. No corre dos veces al mismo tiempo. Sirve para recuperar un horario que no corrió.</div>
+</form></div>
+{% endif %}
+
+<h2>Últimas lecturas</h2>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Reporte</th><th>Modelo</th>
+<th class="n">Lecturas</th><th class="n">Celdas en duda</th><th class="n">Tokens</th>
+<th class="n">Costo</th><th class="n">Tiempo</th><th>Disparó</th></tr></thead><tbody>
+{% for c in corridas %}<tr>
+<td class="ayuda">{{ c.corrida_en.strftime('%d/%m %H:%M') }}</td>
+<td>{% if c.reporte_id %}<a href="/validacion/{{ c.reporte_id }}"><code>{{ c.reporte_id }}</code></a>
+    {% else %}<span class="ayuda">sin identificar</span>{% endif %}</td>
+<td class="ayuda">{{ c.modelo or '—' }}</td>
+<td class="n">{{ c.lecturas }}</td>
+<td class="n">{% if c.discrepancias %}<span class="eti wa">{{ c.discrepancias }}</span>
+    {% else %}<span class="eti ok">0</span>{% endif %}</td>
+<td class="n">{{ '{:,}'.format((c.tokens_entrada or 0) + (c.tokens_salida or 0)) }}</td>
+<td class="n">${{ '%.4f'|format(c.costo_usd or 0) }}</td>
+<td class="n">{{ '%.1f'|format(c.segundos or 0) }} s</td>
+<td class="ayuda">{{ c.disparada_por or 'horario' }}</td>
+</tr>{% endfor %}
+{% if not corridas %}<tr><td colspan="9" class="ayuda">Todavía no se ha interpretado ninguna foto.</td></tr>{% endif %}
+</tbody></table></div>
+
+<h2>Qué hace, paso a paso</h2>
+<div class="tarjeta"><ol class="ayuda" style="margin:0;padding-left:20px;line-height:1.9">
+<li><b>Prepara la foto</b>: la endereza con la orientación de la cámara, sube el contraste para que
+resalte el lápiz y la reduce a 2576 px. Una foto preparada se lee mejor y cuesta menos.</li>
+<li><b>Lee bloque por bloque</b> — encabezado, producción, existencia de aves, alimento y envase —
+en vez de la hoja entera de un jalón, para que se concentre en menos celdas a la vez.</li>
+<li><b>Transcribe literal</b>: «3+67» se guarda como «3+67». No suma, no calcula, no completa.</li>
+<li><b>Compara las dos lecturas</b> si la doble lectura está activada. Donde difieren, deja el valor
+vacío y levanta la regla R5 en la pantalla de validación.</li>
+<li><b>Guarda el reporte como transcrito</b>, nunca como validado. Nada es real hasta que Control de
+Producción lo firme.</li>
+<li>Si la foto no deja leer sección o fecha, <b>no inventa el reporte</b>: la imagen se queda pendiente
+de captura a mano y la foto original nunca se toca.</li>
+</ol></div>
+{% endblock %}

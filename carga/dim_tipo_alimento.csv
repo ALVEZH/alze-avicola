@@ -1,0 +1,8 @@
+tipo_alimento,nombre,etapa,orden,alias_campo
+crianza_0_5,Crianza 0-5,crianza,1,C1
+crianza_6_15,Crianza 6-15,crianza,2,C2
+pre_postura,Pre-postura,desarrollo,3,PP
+booster,Booster,postura,4,Booster
+postura_f1,Postura Fase 1,postura,5,F1
+postura_f2,Postura Fase 2,postura,6,F2|Fase 2
+postura_f3,Postura Fase 3,postura,7,F3

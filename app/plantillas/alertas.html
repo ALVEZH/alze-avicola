@@ -1,0 +1,85 @@
+{% extends "base.html" %}{% block titulo %}Alertas{% endblock %}{% block cuerpo %}
+<h1>Alertas</h1>
+<p class="sub">Salen por la misma instancia de WhatsApp que ya usas: <b>no cuestan nada</b>.
+Nacen apagadas y en modo simulación, porque encender una alerta es decidir a quién se le va a
+interrumpir el día.</p>
+
+<div class="rejilla">
+<div class="dato"><div class="t">Avisos (30 días)</div><div class="n">{{ resumen.total }}</div></div>
+<div class="dato ok"><div class="t">Entregados</div><div class="n">{{ resumen.entregadas }}</div></div>
+<div class="dato"><div class="t">Simulados</div><div class="n">{{ resumen.simuladas }}</div></div>
+<div class="dato {% if resumen.fallidas %}er{% endif %}"><div class="t">Fallidos</div>
+  <div class="n">{{ resumen.fallidas }}</div></div>
+</div>
+
+{% if solo_simular %}
+<div class="aviso b"><b>Modo simulación encendido.</b> Las alertas se evalúan y se redactan, pero
+<b>no se mandan a nadie</b>. Así puedes ver exactamente qué saldría antes de encenderlas de verdad.
+Se apaga en <a href="/configuracion">Configuración → Alertas</a>.</div>
+{% elif not destino %}
+<div class="aviso w">No hay destinatario configurado, así que nada se manda aunque haya alertas
+encendidas. Se pone en <a href="/configuracion">Configuración → Alertas</a>.</div>
+{% else %}
+<div class="aviso w"><b>Las alertas se están mandando de verdad</b> a <code>{{ destino }}</code>.</div>
+{% endif %}
+
+<p class="ayuda">No molestar de <b>{{ desde }}</b> a <b>{{ hasta }}</b>{% if silencio %} —
+<b>ahora mismo estamos en esa franja</b>, así que lo que se dispare se guarda pero no se manda{% endif %}.
+Una alerta a las 3 de la mañana no se atiende: molesta.</p>
+
+<h2>Qué se vigila</h2>
+{% for a in alertas %}
+<div class="tarjeta">
+  <h3 style="margin-top:0">{{ a.nombre }}
+    {% if a.activa %}<span class="eti ok">encendida</span>
+    {% else %}<span class="eti gr">apagada</span>{% endif %}</h3>
+  <p class="ayuda">{{ a.descripcion }}</p>
+  {% if puede_editar %}
+  <form method="post" action="/alertas/{{ a.alerta_id }}">
+    <div class="fila2">
+      <div class="campo"><label>¿Encendida?</label>
+        <select name="activa">
+          <option value="false" {% if not a.activa %}selected{% endif %}>No</option>
+          <option value="true" {% if a.activa %}selected{% endif %}>Sí</option>
+        </select></div>
+      <div class="campo"><label>Umbral</label>
+        <input name="umbral" value="{{ a.umbral or '' }}"></div>
+      <div class="campo"><label>Destinatario propio (opcional)</label>
+        <input name="destino" value="{{ a.destino or '' }}" placeholder="usa el general"></div>
+    </div>
+    <button class="sec">Guardar</button>
+  </form>
+  {% endif %}
+</div>
+{% endfor %}
+
+{% if puede_editar %}
+<h2>Probar ahora</h2>
+<div class="tarjeta"><form method="post" action="/alertas/revisar">
+  <button>Evaluar las alertas ahora</button>
+  <div class="ayuda" style="margin-top:8px">Respeta el modo simulación: si está encendido, redacta
+  el mensaje y lo guarda abajo sin mandarlo. La tarea <a href="/tareas">Revisar alertas</a> hace lo
+  mismo en su horario.</div>
+</form></div>
+{% endif %}
+
+<h2>Lo que se ha avisado</h2>
+<p class="ayuda" style="margin-top:-8px">Una alerta ya mandada <b>no se repite</b> mientras la
+condición no cambie. Una alerta repetida se ignora, y una alerta ignorada no sirve.</p>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Alerta</th><th>Estado</th>
+<th>Mensaje</th></tr></thead><tbody>
+{% for e in enviadas %}<tr>
+<td class="ayuda" style="white-space:nowrap">{{ e.momento.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ e.nombre }}</td>
+<td>{% if e.simulada %}<span class="eti gr">simulada</span>
+    {% elif e.entregada %}<span class="eti ok">entregada</span>
+    {% else %}<span class="eti er">falló</span>{% endif %}</td>
+<td><details><summary class="ayuda">{{ e.mensaje.split('
+')[0][:70] }}</summary>
+  <pre style="white-space:pre-wrap;font-size:12px;margin:6px 0 0">{{ e.mensaje }}</pre>
+  {% if e.respuesta %}<div class="ayuda">{{ e.respuesta[:200] }}</div>{% endif %}</details></td>
+</tr>{% endfor %}
+{% if not enviadas %}<tr><td colspan="4" class="ayuda">Todavía no se ha disparado ninguna
+alerta.</td></tr>{% endif %}
+</tbody></table></div>
+{% endblock %}

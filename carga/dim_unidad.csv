@@ -1,0 +1,14 @@
+unidad_id,nombre,tipo,ubicacion,municipio,capacidad_aves,activa
+S01,Seccion 1,produccion,Palmar de Bravo,Palmar de Bravo,180000,true
+S02,Seccion 2,produccion,Palmar de Bravo,Palmar de Bravo,180000,true
+S03,Seccion 3,produccion,Palmar de Bravo,Palmar de Bravo,120000,true
+S04,Seccion 4,produccion,Palmar de Bravo,Palmar de Bravo,120000,true
+S05,Seccion 5,produccion,Palmar de Bravo,Palmar de Bravo,14000,true
+S06,Seccion 6,produccion,Palmar de Bravo,Palmar de Bravo,90000,true
+S07,Seccion 7,produccion,Palmar de Bravo,Palmar de Bravo,135000,true
+S08,Seccion 8,produccion,La Compania de Jesus,La Compania de Jesus,28000,true
+S09,Seccion 9,produccion,Palmar de Bravo,Palmar de Bravo,240000,true
+S10,Seccion 10,produccion,Palmar de Bravo,Palmar de Bravo,135000,true
+S11,Seccion 11,produccion,Palmar de Bravo,Palmar de Bravo,120000,true
+CC,Crianza Cuacnopalan,crianza_desarrollo,Cuacnopalan,Palmar de Bravo,150000,true
+CA,Crianza Compania,crianza,La Compania de Jesus,La Compania de Jesus,28000,true

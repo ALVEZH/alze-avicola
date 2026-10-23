@@ -1,0 +1,23 @@
+[Unit]
+Description=ALZE Avicola - captura de reportes de granja
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=avicola
+Group=avicola
+WorkingDirectory=/opt/avicola
+EnvironmentFile=/opt/avicola/.env
+ExecStart=/opt/avicola/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8070
+Restart=on-failure
+RestartSec=5
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/avicola
+
+[Install]
+WantedBy=multi-user.target

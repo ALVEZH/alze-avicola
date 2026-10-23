@@ -1,0 +1,84 @@
+{% extends "base.html" %}{% block titulo %}Laboratorio{% endblock %}{% block cuerpo %}
+<h1>Laboratorio</h1>
+<p class="sub">Para probar la cadena paso a paso y ver qué devuelve cada pieza.
+<b>Regla de esta pantalla: nada se escribe hasta que lo pidas.</b> Los pasos de lectura corren «en
+seco» —enseñan el resultado y no tocan la base—; guardar es un botón aparte.</p>
+
+<div class="aviso b"><b>Dónde viven las fotos.</b> No están en el servidor de Windows: el que corre
+ahí es Evolution, que <b>avisa</b> por webhook. La foto la guarda esta aplicación, en la máquina
+Ubuntu, en <code>{{ carpeta }}</code>. La copia con nombre canónico va a <code>{{ canonicas }}</code>.
+Las carpetas están cerradas al usuario del sistema, así que se ven desde aquí, no por el explorador
+de archivos.</p></div>
+
+<h2>Estado del canal</h2>
+<div class="tabla"><table><tbody>
+<tr><th style="width:220px">Webhook al que debe apuntar Evolution</th>
+    <td><code>http://10.0.0.9:8070/webhook/evolution</code>
+    <div class="ayuda">Evento <code>MESSAGES_UPSERT</code>.</div></td></tr>
+<tr><th>URL de Evolution</th><td>{% if evolution.url %}<code>{{ evolution.url }}</code>
+    {% else %}<span class="eti wa">sin configurar</span>{% endif %}</td></tr>
+<tr><th>Instancia</th><td>{% if evolution.instancia %}{{ evolution.instancia }}
+    {% else %}<span class="eti wa">sin configurar</span>{% endif %}</td></tr>
+<tr><th>Grupo</th><td>{% if evolution.grupo %}{{ evolution.grupo }}
+    {% else %}<span class="eti wa">falta el nombre del grupo</span>{% endif %}
+    {% if evolution.grupo_jid %} <code>{{ evolution.grupo_jid }}</code>{% endif %}</td></tr>
+<tr><th>Token del webhook</th><td>{% if evolution.token %}<span class="eti ok">puesto</span>
+    {% else %}<span class="eti gr">sin token</span>
+    <span class="ayuda">solo se aceptan avisos de la red interna</span>{% endif %}</td></tr>
+<tr><th>Último aviso recibido</th><td>{% if evolution.ultimo %}<code>{{ evolution.ultimo }}</code>
+    {% else %}<span class="eti wa">Evolution nunca ha mandado nada</span>{% endif %}</td></tr>
+<tr><th>Con qué habla al modelo</th><td>
+    {% if credencial[1] == 'suscripcion' %}<span class="eti ok">la suscripción</span>
+      <div class="ayuda">{{ credencial[2] }}</div>
+    {% elif credencial[0] %}<span class="eti ok">llave de API</span>
+      <div class="ayuda">{{ credencial[2] }}</div>
+    {% else %}<span class="eti wa">nada todavía</span>
+      <div class="ayuda">{{ credencial[2] }} Se puede recorrer el flujo en modo demostración,
+      sin gastar.</div>{% endif %}</td></tr>
+</tbody></table></div>
+
+<h2>Meter una foto sin pasar por WhatsApp</h2>
+<div class="tarjeta"><form method="post" action="/laboratorio/simular-llegada" enctype="multipart/form-data">
+  <div class="campo"><label>Foto de un reporte</label>
+    <input type="file" name="archivo" accept="image/*" required></div>
+  <button>Meterla por el mismo camino del webhook</button>
+  <div class="ayuda" style="margin-top:8px">Entra por donde entran las del grupo: misma
+  deduplicación por huella, misma medición, mismo destino en disco. <b>Si entra por aquí y no entra
+  por el grupo, el problema está en Evolution y no en el receptor.</b></div>
+</form></div>
+
+<h2>Fotos en el sistema</h2>
+<div class="tabla"><table><thead><tr><th>Recibida</th><th>Origen</th><th class="n">Tamaño</th>
+<th class="n">Nitidez</th><th>Estado</th><th>Reporte</th><th></th></tr></thead><tbody>
+{% for i in imagenes %}<tr>
+<td class="ayuda">{{ i.recibida_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ i.origen }}{% if i.remitente %} · {{ i.remitente }}{% endif %}</td>
+<td class="n">{{ (i.bytes / 1024)|round|int }} KB{% if i.ancho %}
+    <span class="ayuda">{{ i.ancho }}×{{ i.alto }}</span>{% endif %}</td>
+<td class="n">{{ i.nitidez if i.nitidez is not none else '—' }}</td>
+<td>{% if i.estado=='procesada' %}<span class="eti ok">procesada</span>
+    {% elif i.estado=='recibida' %}<span class="eti wa">sin leer</span>
+    {% else %}<span class="eti gr">{{ i.estado }}</span>{% endif %}</td>
+<td>{% if i.rep %}<a href="/validacion/{{ i.rep }}"><code>{{ i.rep }}</code></a>
+    {% else %}<span class="ayuda">—</span>{% endif %}</td>
+<td style="text-align:right"><a class="boton sec mini" href="/laboratorio/{{ i.imagen_id }}">Paso a paso</a></td>
+</tr>{% endfor %}
+{% if not imagenes %}<tr><td colspan="7" class="ayuda">Todavía no ha entrado ninguna foto.
+Sube una arriba para probar.</td></tr>{% endif %}
+</tbody></table></div>
+
+<h2>Últimos ensayos</h2>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Paso</th><th>Foto</th><th>Escribió</th>
+<th class="n">Costo</th><th class="n">Tiempo</th><th>Resultado</th></tr></thead><tbody>
+{% for e in ensayos %}<tr>
+<td class="ayuda">{{ e.corrida_en.strftime('%d/%m %H:%M') }}</td>
+<td><code>{{ e.paso }}</code>{% if e.simulado %} <span class="eti gr">simulado</span>{% endif %}</td>
+<td class="ayuda">{% if e.imagen_id %}<a href="/laboratorio/{{ e.imagen_id }}">#{{ e.imagen_id }}</a>{% else %}—{% endif %}</td>
+<td>{% if e.en_seco %}<span class="eti gr">no</span>{% else %}<span class="eti wa">sí</span>{% endif %}</td>
+<td class="n">{% if e.costo_usd %}${{ '%.4f'|format(e.costo_usd) }}{% else %}—{% endif %}</td>
+<td class="n">{{ '%.1f'|format(e.segundos or 0) }} s</td>
+<td class="ayuda">{{ (e.resumen or '')[:90] }}</td>
+</tr>{% endfor %}
+{% if not ensayos %}<tr><td colspan="7" class="ayuda">Sin ensayos todavía.</td></tr>{% endif %}
+</tbody></table></div>
+{% endblock %}

@@ -1,0 +1,62 @@
+# =====================================================================
+# LO QUE NO SE PUBLICA, Y POR QUÉ
+# =====================================================================
+# Este repositorio es PRIVADO y aun así hay cosas que no entran. Un
+# repositorio privado se clona, se comparte y se hereda: lo que entra una
+# vez queda en el historial para siempre, aunque después se borre.
+# Mismo criterio que ALVEZH/alze-alimento.
+# =====================================================================
+
+# ── 1 · CREDENCIALES ─────────────────────────────────────────────────
+# ⛔ NUNCA. Los valores viven en el servidor: /opt/avicola/.env (600) y
+#    /etc/avicola-respaldo.env (640 root:postgres). Aquí están sus
+#    plantillas, operacion/*.plantilla, con los nombres y sin un valor.
+#    `ensayo.env` lo escribe preparar_ensayo.sh con el DSN real.
+.env
+.env.*
+ensayo.env
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+.credentials.json
+
+# ── 2 · RESPALDOS Y VOLCADOS DE LA BASE ──────────────────────────────
+# ⛔ Datos reales de producción de ALZE. Viven en la VM, en
+#    /opt/avicola/respaldos/, verificados cada noche. Lo que sí entra es
+#    esquema/dbavicola-esquema.sql: un pg_dump -s, estructura sin datos.
+*.dump
+*.sql.gz
+*.backup
+respaldos/
+
+# ── 3 · CAPTURAS DEL SISTEMA VIVO ────────────────────────────────────
+# ⚠ Las 15 capturas de la Guía muestran reportes, cifras y la pantalla de
+#   Configuración. Un PNG en el historial de git es imposible de retirar
+#   de verdad. Se rehacen con herramientas/ensayo/tomar_capturas.sh,
+#   contra una copia desechable de la base, y viven en
+#   /opt/avicola/app/estaticos/capturas/ del servidor.
+capturas/
+app/estaticos/capturas/
+
+# ── 3b · REPORTES REALES EN LA CARGA INICIAL ─────────────────────────
+# ⛔ Transcripciones de los reportes de agosto de 2026: producción,
+#    mortalidad y los nombres de quien llenó, supervisó y transportó.
+#    Son datos de producción, no código. Siguen en /opt/avicola/carga/ y
+#    en el respaldo nocturno. Los catálogos (dim_*.csv, parvada.csv) sí
+#    entran: sin ellos no se reconstruye nada.
+carga/raw_*.csv
+carga/reporte.csv
+carga/validacion.csv
+
+# ── 4 · BASURA DE HERRAMIENTAS ───────────────────────────────────────
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+*.bak
+*.bak-*
+*.log
+.DS_Store
+Thumbs.db

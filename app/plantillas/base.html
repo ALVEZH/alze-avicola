@@ -1,0 +1,17 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block titulo %}{{ empresa }}{% endblock %} · Captura Avícola</title>
+<link rel="stylesheet" href="/estaticos/estilo.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🥚%3C/text%3E%3C/svg%3E">
+</head><body>
+<div class="barra"><div class="caja">
+  <a class="marca" href="/panel">ALZE <span>Avícola</span></a>
+  <nav>{% for m in menu %}<a href="{{ m.url }}" class="{% if ruta==m.url %}on{% endif %}">{{ m.texto }}</a>{% endfor %}</nav>
+  <div class="yo"><span><b>{{ u.nombre }}</b> · {{ u.rol_nombre }}</span>
+    <form method="post" action="/salir" style="margin:0"><button class="sec mini">Salir</button></form>
+  </div>
+</div></div>
+<div class="contenido">
+{% if request.query_params.get('msg') %}<div class="aviso i">{{ request.query_params.get('msg') }}</div>{% endif %}
+{% block cuerpo %}{% endblock %}
+</div></body></html>

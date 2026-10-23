@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block titulo %}{{ titulo }}{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/wiki">Wiki</a> / {{ titulo }}</p>
+<div class="doc">{{ cuerpo|safe }}</div>
+<p class="ayuda" style="margin-top:28px;border-top:1px solid var(--rule);padding-top:12px">
+Actualizado el {{ cuando.strftime('%d/%m/%Y a las %H:%M') }} UTC ·
+<code>/opt/avicola/docs/{{ clave }}.md</code></p>
+{% endblock %}

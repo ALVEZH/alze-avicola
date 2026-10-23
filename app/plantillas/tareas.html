@@ -1,0 +1,96 @@
+{% extends "base.html" %}{% block titulo %}Tareas{% endblock %}{% block cuerpo %}
+<h1>Tareas programadas</h1>
+<p class="sub">El horario vive aquí, no en el servidor. Quien decide a qué hora se leen las fotos es
+Control de Producción, no quien tiene acceso de root: un horario que solo se cambia por SSH es un
+horario que en la práctica nadie cambia.</p>
+
+<div class="rejilla">
+<div class="dato"><div class="t">Corridas (30 días)</div><div class="n">{{ resumen.total }}</div></div>
+<div class="dato ok"><div class="t">Terminadas bien</div><div class="n">{{ resumen.ok }}</div></div>
+<div class="dato {% if resumen.error %}wa{% endif %}"><div class="t">Con error</div><div class="n">{{ resumen.error }}</div></div>
+<div class="dato"><div class="t">Fotos transcritas</div><div class="n">{{ resumen.fotos }}</div></div>
+</div>
+
+<div class="aviso b">Los horarios se interpretan en <b>{{ zona }}</b>. El planificador despierta cada
+{{ latido }} segundos a ver si toca algo; esa es la resolución del reloj, no la frecuencia de las tareas.
+Corre en su propio servicio con prioridad baja de CPU, para que interpretar fotos nunca compita con Odoo.</div>
+
+{% for t in tareas %}
+<h2>{{ t.nombre }}</h2>
+<div class="tarjeta">
+<p class="ayuda" style="margin-top:0">{{ t.descripcion }}</p>
+<div class="tabla"><table><tbody>
+<tr><th>Estado</th><td>{% if t.activa %}<span class="eti ok">encendida</span>
+    {% else %}<span class="eti gr">apagada</span>{% endif %}</td></tr>
+<tr><th>Horario</th><td>{% if t.modo=='horas' %}todos los días a las <b>{{ t.horas }}</b>
+    {% else %}cada <b>{{ t.intervalo_min }}</b> minuto(s){% endif %}</td></tr>
+<tr><th>Última corrida</th><td>{% if t.ultima_corrida %}{{ t.ultima_corrida.strftime('%d/%m/%Y %H:%M') }} UTC
+    &middot; {% if t.ultimo_estado=='ok' %}<span class="eti ok">bien</span>
+    {% elif t.ultimo_estado=='error' %}<span class="eti er">con error</span>
+    {% else %}<span class="eti wa">{{ t.ultimo_estado }}</span>{% endif %}
+    {% else %}<span class="ayuda">nunca ha corrido</span>{% endif %}</td></tr>
+<tr><th>Próxima</th><td>{% if t.activa and t.proxima_corrida %}{{ t.proxima_corrida.strftime('%d/%m/%Y %H:%M') }} UTC
+    {% else %}<span class="ayuda">no está programada: la tarea está apagada</span>{% endif %}</td></tr>
+{% if t.actualizado_por %}<tr><th>Último cambio</th>
+  <td class="ayuda">{{ t.actualizado_por }} &middot; {{ t.actualizado_en.strftime('%d/%m/%Y %H:%M') }} UTC</td></tr>{% endif %}
+</tbody></table></div>
+
+{% if puede_editar %}
+<form method="post" action="/tareas/{{ t.tarea_id }}" style="margin-top:14px">
+  <div class="fila2">
+    <div class="campo"><label>¿Corre sola?</label>
+      <select name="activa">
+        <option value="true" {% if t.activa %}selected{% endif %}>Sí, en el horario de abajo</option>
+        <option value="false" {% if not t.activa %}selected{% endif %}>No, solo a mano</option>
+      </select>
+      <div class="ayuda">Esta tarea gasta dinero cada vez que corre. Encenderla es una decisión, por eso
+      nace apagada.</div></div>
+    <div class="campo"><label>Tipo de horario</label>
+      <select name="modo">
+        <option value="horas" {% if t.modo=='horas' %}selected{% endif %}>A horas fijas del día</option>
+        <option value="intervalo" {% if t.modo=='intervalo' %}selected{% endif %}>Cada tantos minutos</option>
+      </select></div>
+    <div class="campo"><label>Horas del día</label>
+      <input name="horas" value="{{ t.horas or '' }}" placeholder="07:00, 13:00, 19:00">
+      <div class="ayuda">Separadas por coma, en hora de {{ zona }}.</div></div>
+    <div class="campo"><label>Cada cuántos minutos</label>
+      <input name="intervalo_min" type="number" min="1" max="1440" value="{{ t.intervalo_min or '' }}">
+      <div class="ayuda">Solo aplica si elegiste «cada tantos minutos».</div></div>
+  </div>
+  <button>Guardar horario</button>
+</form>
+{% endif %}
+
+{% if puede_ejecutar %}
+<form method="post" action="/tareas/{{ t.tarea_id }}/ejecutar" style="margin-top:12px">
+  <button class="sec">Correr ahora</button>
+  <div class="ayuda" style="margin-top:8px">Sirve para recuperar un horario que no corrió. Si ya hay una
+  corrida en curso, esta se omite y queda anotada como omitida: una tarea nunca se encima consigo misma.</div>
+</form>
+{% endif %}
+</div>
+{% endfor %}
+
+<h2>Bitácora de corridas</h2>
+<p class="ayuda" style="margin-top:-8px">Las corridas omitidas también se registran: saber que algo
+<b>no</b> corrió es tan importante como saber que corrió.</p>
+<div class="tabla"><table><thead><tr><th>Inicio</th><th>Tarea</th><th>Estado</th>
+<th class="n">Transcritas</th><th class="n">Fallidas</th><th class="n">Costo</th>
+<th class="n">Duró</th><th>Disparó</th><th>Mensaje</th></tr></thead><tbody>
+{% for c in corridas %}<tr>
+<td class="ayuda">{{ c.inicio.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ c.nombre }}</td>
+<td>{% if c.estado=='ok' %}<span class="eti ok">bien</span>
+    {% elif c.estado=='error' %}<span class="eti er">error</span>
+    {% elif c.estado=='omitida' %}<span class="eti gr">omitida</span>
+    {% else %}<span class="eti wa">corriendo</span>{% endif %}</td>
+<td class="n">{{ c.procesadas }}</td>
+<td class="n">{% if c.fallidas %}<span class="eti wa">{{ c.fallidas }}</span>{% else %}0{% endif %}</td>
+<td class="n">{% if c.costo_usd %}${{ '%.4f'|format(c.costo_usd) }}{% else %}<span class="ayuda">&mdash;</span>{% endif %}</td>
+<td class="n">{{ '%.1f'|format(c.segundos or 0) }} s</td>
+<td class="ayuda">{{ c.disparada_por }}</td>
+<td class="ayuda">{{ (c.mensaje or '')[:120] }}</td>
+</tr>{% endfor %}
+{% if not corridas %}<tr><td colspan="9" class="ayuda">Todavía no ha corrido ninguna tarea.</td></tr>{% endif %}
+</tbody></table></div>
+{% endblock %}

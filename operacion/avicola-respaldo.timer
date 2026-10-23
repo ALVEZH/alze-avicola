@@ -1,0 +1,10 @@
+[Unit]
+Description=ALZE Avicola - respaldo diario
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

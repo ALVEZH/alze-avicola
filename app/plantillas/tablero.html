@@ -1,0 +1,178 @@
+{% extends "base.html" %}{% block titulo %}Tablero{% endblock %}{% block cuerpo %}
+<h1>Tablero</h1>
+
+{% if sin_datos %}
+<p class="sub">Todavía no hay ningún reporte capturado, así que no hay nada que mostrar.</p>
+<div class="aviso b">En cuanto entre la primera foto y se interprete, este tablero se llena solo.
+Mientras tanto, la pantalla de <a href="/imagenes">Imágenes</a> dice qué ha llegado.</div>
+{% else %}
+
+<p class="sub">Todo lo que se ve aquí se puede rastrear hasta el papel: cada renglón lleva su reporte
+y su foto. Lo que no está firmado por Control de Producción sale marcado como provisional, y lo que no
+se puede calcular se dice — no se rellena.</p>
+
+<p style="margin:-6px 0 14px;display:flex;gap:8px;flex-wrap:wrap">
+  <a class="boton sec mini" href="/tablero/pivote">Tabla dinámica</a>
+  <a class="boton sec mini" href="/dia/{{ fecha }}">Cotejar este día</a>
+  <a class="boton sec mini" href="/reporte/dia/{{ fecha }}">Reporte del día</a>
+</p>
+<form method="get" style="margin:-6px 0 18px">
+  <label class="ayuda">Día:</label>
+  <select name="fecha" onchange="this.form.submit()" class="ed" style="max-width:220px">
+    {% for f in fechas %}<option value="{{ f }}" {% if f == fecha %}selected{% endif %}>
+      {{ f.strftime('%d/%m/%Y') }}</option>{% endfor %}
+  </select>
+  <noscript><button class="sec mini">Ver</button></noscript>
+</form>
+
+{% if provisional %}
+<div class="aviso w"><b>{{ hoy.provisionales }} de {{ hoy.parvadas }} parvadas</b> traen datos
+todavía <b>provisionales</b>: nadie ha firmado esa captura. Sirven para darse una idea, no para tomar
+una decisión que cueste dinero. La firma se hace en <a href="/validacion">Validación</a>.</div>
+{% endif %}
+
+<div class="rejilla">
+<div class="dato"><div class="t">Piezas del día</div>
+  <div class="n">{% if hoy.piezas is not none %}{{ '{:,}'.format(hoy.piezas) }}{% else %}&mdash;{% endif %}</div>
+  <div class="ayuda">
+  {% if hoy.vs_ayer is not none %}ayer {{ '%+.1f'|format(hoy.vs_ayer) }}%{% else %}sin comparativo de ayer{% endif %}
+  {% if hoy.vs_semana is not none %} · hace 7 días {{ '%+.1f'|format(hoy.vs_semana) }}%{% endif %}</div></div>
+<div class="dato"><div class="t">Aves</div>
+  <div class="n">{% if hoy.aves is not none %}{{ '{:,}'.format(hoy.aves) }}{% else %}&mdash;{% endif %}</div>
+  <div class="ayuda">{{ hoy.parvadas }} parvada(s)</div></div>
+<div class="dato"><div class="t">% de postura</div>
+  <div class="n">{% if hoy.pct_postura is not none %}{{ hoy.pct_postura }}%{% else %}&mdash;{% endif %}</div>
+  <div class="ayuda">piezas entre aves vivas</div></div>
+<div class="dato {% if hoy.pct_mortalidad and hoy.pct_mortalidad > alerta_mor %}wa{% endif %}">
+  <div class="t">Mortalidad del día</div>
+  <div class="n">{% if hoy.mortalidad is not none %}{{ '{:,}'.format(hoy.mortalidad) }}{% else %}&mdash;{% endif %}</div>
+  <div class="ayuda">{% if hoy.pct_mortalidad is not none %}{{ hoy.pct_mortalidad }}% del inventario{% endif %}</div></div>
+</div>
+
+<h2>Cobertura del día</h2>
+<div class="rejilla">
+<div class="dato"><div class="t">Unidades activas</div><div class="n">{{ cobertura.unidades_activas }}</div></div>
+<div class="dato {% if cobertura.unidades_con_reporte < cobertura.unidades_activas %}wa{% endif %}">
+  <div class="t">Reportaron</div><div class="n">{{ cobertura.unidades_con_reporte }}</div></div>
+<div class="dato {% if not cobertura.unidades_validadas %}wa{% endif %}">
+  <div class="t">Firmadas</div><div class="n">{{ cobertura.unidades_validadas }}</div></div>
+</div>
+<p class="ayuda" style="margin-top:-6px"><b>Capturar no es validar.</b> Que una unidad haya mandado su
+reporte no quiere decir que alguien haya revisado el dato: por eso son dos números distintos y no un
+solo porcentaje.</p>
+
+{% if not hay_estandar %}
+<div class="aviso w"><b>No hay curvas de estándar cargadas</b>, así que el sistema no puede decir si un
+% de postura es bueno o malo: todas las parvadas salen «sin referencia». No se inventa una curva.
+Se cargan en <a href="/catalogos">Catálogos → Estándares</a>.</div>
+{% endif %}
+
+<h2>Por unidad</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th class="n">Aves</th><th class="n">Piezas</th>
+<th class="n">1ª</th><th class="n">2ª</th><th class="n">Sin desglosar</th>
+<th class="n">% postura</th><th class="n">Mortalidad</th>
+<th>Semáforo</th><th>Estado</th><th>Papel</th></tr></thead><tbody>
+{% for c in por_unidad %}<tr>
+<td><code>{{ c.unidad_id }}</code></td>
+<td class="n">{{ '{:,}'.format(c.aves) if c.aves is not none else '—' }}</td>
+<td class="n">{{ '{:,}'.format(c.piezas) if c.piezas is not none else '—' }}</td>
+<td class="n">{{ '{:,}'.format(c.primera) if c.primera is not none else '—' }}</td>
+<td class="n">{{ '{:,}'.format(c.segunda) if c.segunda is not none else '—' }}</td>
+<td class="n">{% if c.sin_desglosar %}<span class="eti wa">{{ '{:,}'.format(c.sin_desglosar) }}</span>
+    {% else %}0{% endif %}</td>
+<td class="n">{{ c.pct_postura if c.pct_postura is not none else '—' }}</td>
+<td class="n">{{ c.mortalidad if c.mortalidad is not none else '—' }}</td>
+<td>{% if c.sin_referencia == c.parvadas %}<span class="eti gr">sin referencia</span>
+    {% elif c.rojas %}<span class="eti er">{{ c.rojas }} bajo estándar</span>
+    {% else %}<span class="eti ok">en estándar</span>{% endif %}</td>
+<td>{% if c.estado_rep == 'validado' %}<span class="eti ok">firmado</span>
+    {% else %}<span class="eti wa">provisional</span>{% endif %}</td>
+<td style="white-space:nowrap">
+  <a class="boton sec mini" href="/validacion/{{ c.reporte_id }}">Reporte</a>
+  {% if c.imagen_id %}<a class="boton sec mini" href="/imagenes/{{ c.imagen_id }}/archivo" target="_blank">Foto</a>{% endif %}</td>
+</tr>{% endfor %}
+{% if not por_unidad %}<tr><td colspan="11" class="ayuda">Ninguna unidad reportó ese día.</td></tr>{% endif %}
+</tbody></table></div>
+{% if hoy.sin_desglosar %}
+<p class="ayuda"><b>Primera más segunda no suma el total, y está bien.</b> Hay
+{{ '{:,}'.format(hoy.sin_desglosar) }} pieza(s) que el papel declara en su renglón de TOTAL pero no
+desglosa por tipo —es el bloque derecho de la hoja, que suele venir corrido o ilegible—. Repartirlas
+entre primera y segunda sería inventar, así que se cuentan aparte y se ven.</p>
+{% endif %}
+
+<h2>Por parvada</h2>
+<p class="ayuda" style="margin-top:-8px">La parvada es la unidad de análisis, no la caseta: de la
+parvada sale la raza, y de la raza sale la curva contra la que se compara. Las casetas con decimal
+(1.1, 4.1) son dos parvadas en la misma caseta física.</p>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Parvada</th><th>Raza</th><th class="n">Edad</th>
+<th class="n">Aves</th><th class="n">Piezas</th><th class="n">% postura</th><th class="n">Estándar</th>
+<th class="n">Cumple</th><th>Semáforo</th><th class="n">Mort. día</th>
+<th class="n">Mort. acumulada</th><th>Dato</th></tr></thead><tbody>
+{% for f in filas %}<tr>
+<td><code>{{ f.unidad_id }}</code></td>
+<td>{{ f.etiqueta_reporte }}</td>
+<td class="ayuda">{{ f.raza or '—' }}</td>
+<td class="n">{{ f.edad_semanas }}.{{ f.edad_dia }}</td>
+<td class="n">{{ '{:,}'.format(f.ex_final) if f.ex_final is not none else '—' }}</td>
+<td class="n">{{ '{:,}'.format(f.piezas_total) if f.piezas_total is not none else '—' }}</td>
+<td class="n">{{ f.pct_prod_calculado if f.pct_prod_calculado is not none else '—' }}</td>
+<td class="n">{{ f.estandar_pct_postura if f.estandar_pct_postura is not none else '—' }}</td>
+<td class="n">{{ f.pct_cumplimiento if f.pct_cumplimiento is not none else '—' }}</td>
+<td>{% if f.semaforo_cfg=='verde' %}<span class="eti ok">verde</span>
+    {% elif f.semaforo_cfg=='amarillo' %}<span class="eti wa">amarillo</span>
+    {% elif f.semaforo_cfg=='rojo' %}<span class="eti er">rojo</span>
+    {% else %}<span class="eti gr">sin referencia</span>{% endif %}</td>
+<td class="n">{% if f.mortalidad_alta %}<span class="eti er">{{ f.mortalidad }}</span>
+    {% else %}{{ f.mortalidad if f.mortalidad is not none else '—' }}{% endif %}</td>
+<td class="n">{% if f.acumulada %}{{ '{:,}'.format(f.acumulada.muertas) }}
+    {%- if f.acumulada.pct is not none %} <span class="ayuda">({{ f.acumulada.pct }}%)</span>{% endif %}
+    {% else %}<span class="ayuda">&mdash;</span>{% endif %}</td>
+<td>{% if f.estado_dato == 'validado' %}<span class="eti ok">firmado</span>
+    {% else %}<span class="eti wa">provisional</span>{% endif %}</td>
+</tr>{% endfor %}
+{% if not filas %}<tr><td colspan="13" class="ayuda">Sin parvadas con datos ese día.</td></tr>{% endif %}
+</tbody></table></div>
+{% if desde_captura %}
+<p class="ayuda">{% if acumulada_completa %}La mortalidad acumulada cubre toda la vida de la parvada.
+{% else %}<b>Ojo con la acumulada:</b> suma solo lo que se ha capturado, desde el
+{{ desde_captura.strftime('%d/%m/%Y') }} — no desde que entró la parvada. El porcentaje se calcula
+contra las aves alojadas, así que mientras falte historia se ve más bajo de lo real.{% endif %}</p>
+{% endif %}
+<p class="ayuda">El semáforo usa una banda amarilla de <b>{{ banda }}</b> punto(s) por debajo del
+estándar. Es una <b>convención de ALZE</b>, no una regla de la genética: se cambia en
+<a href="/configuracion">Configuración → Indicadores</a>, y en 0 el semáforo queda binario.</p>
+
+<h2>Alimento</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Caseta</th><th class="n">Consumo (kg)</th>
+<th class="n">Aves</th><th class="n">g por ave</th></tr></thead><tbody>
+{% for a in alimento %}<tr>
+<td><code>{{ a.unidad_id }}</code></td><td>{{ a.caseta_id }}</td>
+<td class="n">{{ '%.1f'|format(a.kg) }}</td>
+<td class="n">{{ '{:,}'.format(a.aves) if a.aves else '—' }}</td>
+<td class="n">{{ a.g_ave if a.g_ave is not none else '—' }}</td>
+</tr>{% endfor %}
+{% if not alimento %}<tr><td colspan="5" class="ayuda">Sin consumo capturado ese día.</td></tr>{% endif %}
+</tbody></table></div>
+<p class="ayuda">La <b>conversión</b> (kg de alimento por kg de huevo) no se muestra porque necesita el
+peso del huevo, que viene de la curva de estándar de cada raza. Sin esa curva cargada, cualquier número
+sería inventado.</p>
+
+<h2>Envases</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Envase</th><th class="n">Existencia</th>
+<th class="n">Consumo promedio</th><th class="n">Alcanza para</th></tr></thead><tbody>
+{% for e in envases %}<tr>
+<td><code>{{ e.unidad_id }}</code></td><td>{{ e.nombre or e.tipo_envase }}</td>
+<td class="n">{{ e.ex_final if e.ex_final is not none else '—' }}</td>
+<td class="n">{{ '%.1f'|format(e.consumo_prom) if e.consumo_prom else '—' }}</td>
+<td class="n">{% if e.dias is none %}<span class="ayuda">&mdash;</span>
+    {% elif e.dias < 3 %}<span class="eti er">{{ e.dias }} días</span>
+    {% elif e.dias < 7 %}<span class="eti wa">{{ e.dias }} días</span>
+    {% else %}<span class="eti ok">{{ e.dias }} días</span>{% endif %}</td>
+</tr>{% endfor %}
+{% if not envases %}<tr><td colspan="5" class="ayuda">Sin envases capturados ese día.</td></tr>{% endif %}
+</tbody></table></div>
+<p class="ayuda">«Alcanza para» se estima con el consumo promedio de los últimos {{ dias_envase }} días.
+Es una proyección, no un compromiso: si el ritmo cambia, el número cambia.</p>
+
+{% endif %}
+{% endblock %}

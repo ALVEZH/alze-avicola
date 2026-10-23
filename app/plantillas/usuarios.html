@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% block titulo %}Usuarios{% endblock %}{% block cuerpo %}
+<h1>Usuarios</h1><p class="sub">Quién entra al sistema y con qué alcance. La firma de validación queda ligada a estas cuentas.</p>
+<div class="tabla"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Unidad</th>
+<th>Persona</th><th>Último acceso</th><th>Estado</th>{% if puede_admin %}<th></th>{% endif %}</tr></thead><tbody>
+{% for x in usuarios %}<tr>
+<td><code>{{ x.usuario }}</code></td><td>{{ x.nombre }}</td>
+<td>{% if puede_admin %}<form method="post" style="margin:0;display:flex;gap:4px">
+<input type="hidden" name="accion" value="rol"><input type="hidden" name="usuario_id" value="{{ x.usuario_id }}">
+<select name="rol_id" onchange="this.form.submit()" style="width:auto;padding:4px 8px;font-size:13px">
+{% for r in roles %}<option value="{{ r.rol_id }}" {% if r.rol_id==x.rol_id %}selected{% endif %}>{{ r.nombre }}</option>{% endfor %}
+</select></form>{% else %}{{ x.rol_nombre }}{% endif %}</td>
+<td>{{ x.unidad_id or 'Todas' }}</td><td>{{ x.persona_nombre or '—' }}</td>
+<td class="ayuda">{{ x.ultimo_acceso.strftime('%d/%m %H:%M') if x.ultimo_acceso else 'nunca' }}</td>
+<td>{% if x.activo %}<span class="eti ok">activo</span>{% else %}<span class="eti gr">inactivo</span>{% endif %}
+{% if x.debe_cambiar_clave %}<span class="eti wa">clave temporal</span>{% endif %}</td>
+{% if puede_admin %}<td style="white-space:nowrap">
+<form method="post" style="display:inline"><input type="hidden" name="accion" value="estado">
+<input type="hidden" name="usuario_id" value="{{ x.usuario_id }}">
+<input type="hidden" name="activo" value="{{ 'false' if x.activo else 'true' }}">
+<button class="sec mini">{{ 'Desactivar' if x.activo else 'Activar' }}</button></form>
+<form method="post" style="display:inline"><input type="hidden" name="accion" value="reiniciar_clave">
+<input type="hidden" name="usuario_id" value="{{ x.usuario_id }}">
+<button class="sec mini">Reiniciar clave</button></form></td>{% endif %}
+</tr>{% endfor %}</tbody></table></div>
+{% if puede_admin %}<h2>Nuevo usuario</h2><div class="tarjeta"><form method="post">
+<input type="hidden" name="accion" value="crear">
+<div class="fila2">
+<div class="campo"><label>Usuario</label><input name="usuario" required placeholder="sin espacios, en minúsculas"></div>
+<div class="campo"><label>Nombre completo</label><input name="nombre" required></div></div>
+<div class="fila2">
+<div class="campo"><label>Correo</label><input name="correo" type="email"></div>
+<div class="campo"><label>Rol</label><select name="rol_id">{% for r in roles %}<option value="{{ r.rol_id }}">{{ r.nombre }} — {{ r.descripcion }}</option>{% endfor %}</select></div></div>
+<div class="fila2">
+<div class="campo"><label>Unidad (alcance)</label><select name="unidad_id"><option value="">Todas las unidades</option>
+{% for un in unidades %}<option value="{{ un.unidad_id }}">{{ un.unidad_id }} — {{ un.nombre }}</option>{% endfor %}</select></div>
+<div class="campo"><label>Persona ligada</label><select name="persona_id"><option value="">Ninguna</option>
+{% for p in personas %}<option value="{{ p.persona_id }}">{{ p.nombre }}</option>{% endfor %}</select></div></div>
+<button>Crear usuario</button>
+<div class="ayuda" style="margin-top:8px">Se genera una contraseña temporal que se muestra una sola vez.</div>
+</form></div>{% endif %}{% endblock %}

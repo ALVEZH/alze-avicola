@@ -1,0 +1,401 @@
+"""
+ALZE — motor de validaciones.
+
+Las reglas NO estan cableadas: viven en app.regla_validacion y de ahi salen
+su nivel, si estan activas y sus tolerancias. Apagar V6 o cambiar la
+tolerancia de V3 es configuracion, no un cambio de codigo.
+
+Cada resultado apunta a la celda sospechosa, no solo a la regla: cuando la
+columna de una sección no cuadra, el mensaje dice qué columna y por cuánto.
+"""
+import os
+from datetime import timedelta
+
+import psycopg
+from psycopg.rows import dict_row
+
+DSN = os.environ.get("AVICOLA_DB_DSN") or next(
+    l.split("=", 1)[1].strip() for l in open("/opt/avicola/.env", encoding="utf-8")
+    if l.startswith("AVICOLA_DB_DSN="))
+
+TIPOS = ["blanco", "roto1", "roto2", "manchado", "fragil1", "fragil2", "yema", "b1", "extra"]
+
+
+def _pz(cajas, restos, por_caja):
+    t = 0
+    if cajas not in (None, ""):
+        t += int(float(cajas)) * por_caja
+    r = restos
+    if r in (None, ""):
+        return t if cajas not in (None, "") else None
+    r = str(r).strip()
+    if "+" in r:
+        a, b = r.split("+", 1)
+        return t + int(float(a)) * por_caja + int(float(b))
+    return t + int(float(r))
+
+
+def _num(v):
+    if v in (None, ""):
+        return None
+    try:
+        return float(str(v).replace(",", ""))
+    except ValueError:
+        return None
+
+
+class Motor:
+    def __init__(self, cx):
+        self.cx = cx
+        self.reglas = {r["codigo"]: r for r in cx.execute(
+            "SELECT * FROM app.regla_validacion WHERE activa ORDER BY orden").fetchall()}
+        self.por_caja = int(self._cfg("huevo.piezas_por_caja", 360))
+        self.por_extra = int(self._cfg("huevo.piezas_por_caja_extra", 240))
+        self.resultados = []
+
+    def _cfg(self, clave, defecto):
+        r = self.cx.execute("SELECT COALESCE(valor,valor_default) v FROM app.configuracion "
+                            "WHERE clave=%s", (clave,)).fetchone()
+        return r["v"] if r and r["v"] is not None else defecto
+
+    def _param(self, codigo, nombre, defecto):
+        p = (self.reglas.get(codigo) or {}).get("parametros") or {}
+        return p.get(nombre, defecto)
+
+    def anota(self, codigo, nivel, entidad, mensaje, esperado=None, hallado=None):
+        """El nivel de la regla manda salvo que el hallazgo sea 'ok'."""
+        regla = self.reglas.get(codigo)
+        if not regla:
+            return
+        final = nivel if nivel in ("ok", "no_verificable") else regla["nivel"]
+        self.resultados.append({
+            "regla": codigo, "nivel": final, "entidad": entidad, "mensaje": mensaje,
+            "valor_esperado": None if esperado is None else str(esperado),
+            "valor_hallado": None if hallado is None else str(hallado)})
+
+    # ------------------------------------------------------------------ V1
+    def v1_balance_aves(self, rep):
+        filas = self.cx.execute("""
+            SELECT p.etiqueta_reporte e, f.ex_inicial, f.entradas, f.mortalidad,
+                   f.salidas, f.ex_final
+            FROM alze.fact_existencia f JOIN alze.parvada p ON p.parvada_id=f.parvada_id
+            WHERE f.reporte_id=%s AND f.vigente ORDER BY p.etiqueta_reporte""", (rep,)).fetchall()
+        malas = 0
+        for f in filas:
+            if f["ex_inicial"] is None or f["ex_final"] is None:
+                continue
+            calc = f["ex_inicial"] + (f["entradas"] or 0) - (f["mortalidad"] or 0) - (f["salidas"] or 0)
+            if calc != f["ex_final"]:
+                malas += 1
+                self.anota("V1", "error", f"caseta {f['e']}",
+                           "El balance de aves no cierra", calc, f["ex_final"])
+        if filas and not malas:
+            self.anota("V1", "ok", "todas",
+                       f"Balance de aves correcto en las {len(filas)} casetas")
+
+    # ------------------------------------------------------------------ V2
+    def v2_suma_contra_total(self, rep):
+        filas = self.cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s",
+                                (rep,)).fetchall()
+        casetas = [f for f in filas if (f["etiqueta_caseta"] or "").upper() != "TOTAL"]
+        totales = [f for f in filas if (f["etiqueta_caseta"] or "").upper() == "TOTAL"]
+        if not totales:
+            self.anota("V2", "no_verificable", "TOTAL", "El reporte no trae renglón TOTAL")
+            return
+        tot = totales[0]
+        problemas = 0
+        for t in TIPOS:
+            factor = self.por_extra if t == "extra" else self.por_caja
+            dec = _pz(tot[f"{t}_cajas"], tot[f"{t}_restos"], factor)
+            if dec is None:
+                continue
+            suma = sum(_pz(c[f"{t}_cajas"], c[f"{t}_restos"], factor) or 0 for c in casetas)
+            if suma != dec:
+                problemas += 1
+                self.anota("V2", "error", f"columna {t}",
+                           f"La suma de las casetas no reproduce el TOTAL de «{t}»", dec, suma)
+        # el gran total
+        dec_tot = _pz(tot["total_cajas"], tot["total_restos"], self.por_caja)
+        suma_tot = sum(_pz(c["total_cajas"], c["total_restos"], self.por_caja) or 0 for c in casetas)
+        if dec_tot is not None:
+            if suma_tot == dec_tot:
+                self.anota("V2", "ok", "TOTAL piezas",
+                           f"La suma de las casetas reproduce el TOTAL del papel: "
+                           f"{dec_tot:,} piezas", dec_tot, suma_tot)
+            else:
+                self.anota("V2", "error", "TOTAL piezas",
+                           "El TOTAL del papel no coincide con la suma de casetas",
+                           dec_tot, suma_tot)
+        if not problemas:
+            self.anota("V2", "ok", "columnas", "Todas las columnas legibles cuadran con su TOTAL")
+
+    # ------------------------------------------------------------------ V3
+    def v3_pct_declarado(self, rep):
+        tol = float(self._param("V3", "tolerancia_puntos", 0.02))
+        filas = self.cx.execute("""
+            SELECT p.etiqueta_reporte e, f.pct_prod_declarado d, f.pct_prod_calculado c
+            FROM alze.fact_produccion f JOIN alze.parvada p ON p.parvada_id=f.parvada_id
+            WHERE f.reporte_id=%s AND f.vigente""", (rep,)).fetchall()
+        revisados = malos = 0
+        for f in filas:
+            if f["d"] is None or f["c"] is None:
+                continue
+            revisados += 1
+            if abs(float(f["d"]) - float(f["c"])) > tol:
+                malos += 1
+                self.anota("V3", "warn", f"caseta {f['e']}",
+                           f"El % escrito a mano no reproduce las piezas leídas "
+                           f"(tolerancia {tol})", f["d"], f["c"])
+        if revisados and not malos:
+            self.anota("V3", "ok", "todas",
+                       f"El % declarado coincide con el calculado en {revisados} caseta(s)")
+
+    # ------------------------------------------------------------------ V4
+    def v4_balance_silo(self, rep):
+        filas = self.cx.execute("""SELECT silo_id, ex_inicial_kg i, entrada_kg e,
+                                          consumo_kg c, ex_final_kg f
+                                   FROM alze.fact_alimento_silo
+                                   WHERE reporte_id=%s AND vigente""", (rep,)).fetchall()
+        for s in filas:
+            if s["i"] is None or s["f"] is None:
+                continue
+            calc = float(s["i"]) + float(s["e"] or 0) - float(s["c"] or 0)
+            if abs(calc - float(s["f"])) > 0.01:
+                self.anota("V4", "error", f"silo {s['silo_id']}",
+                           "El balance del silo no cierra", round(calc, 2), s["f"])
+            else:
+                self.anota("V4", "ok", f"silo {s['silo_id']}",
+                           f"{s['i']} + {s['e'] or 0} - {s['c'] or 0} = {s['f']}")
+
+    # ------------------------------------------------------------------ V5
+    def v5_casetas_contra_silos(self, rep):
+        tol = float(self._param("V5", "tolerancia_kg", 1))
+        c = self.cx.execute("""SELECT COALESCE(sum(consumo_kg),0) s
+                               FROM alze.fact_alimento_caseta
+                               WHERE reporte_id=%s AND vigente""", (rep,)).fetchone()["s"]
+        s = self.cx.execute("""SELECT COALESCE(sum(consumo_kg),0) s
+                               FROM alze.fact_alimento_silo
+                               WHERE reporte_id=%s AND vigente""", (rep,)).fetchone()["s"]
+        if not s:
+            self.anota("V5", "no_verificable", "alimento",
+                       "No hay balance de silo con el cual comparar")
+            return
+        if abs(float(c) - float(s)) > tol:
+            self.anota("V5", "warn", "alimento sección",
+                       "El consumo de las casetas difiere de la suma de TODOS los silos",
+                       float(s), float(c))
+        else:
+            self.anota("V5", "ok", "alimento sección",
+                       f"Consumo de casetas y silos cuadra dentro de {tol} kg")
+
+    # ------------------------------------------------------------------ V6
+    def v6_envases(self, rep):
+        filas = self.cx.execute("""SELECT tipo_envase t, ex_inicial i, recibido r,
+                                          consumo c, ex_final f
+                                   FROM alze.fact_envases
+                                   WHERE reporte_id=%s AND vigente""", (rep,)).fetchall()
+        malos = 0
+        for e in filas:
+            if e["i"] is None or e["f"] is None:
+                continue
+            calc = float(e["i"]) + float(e["r"] or 0) - float(e["c"] or 0)
+            if abs(calc - float(e["f"])) > 0.001:
+                malos += 1
+                self.anota("V6", "warn", e["t"], "El balance del envase no cierra",
+                           round(calc, 3), e["f"])
+        if filas and not malos:
+            self.anota("V6", "ok", "envases", f"Los {len(filas)} renglones de envase cuadran")
+
+    # ------------------------------------------------------------------ V7
+    def v7_arrastre(self, rep):
+        r = self.cx.execute("SELECT unidad_id, fecha FROM alze.reporte WHERE reporte_id=%s",
+                            (rep,)).fetchone()
+        ayer = r["fecha"] - timedelta(days=1)
+        previo = self.cx.execute("""SELECT reporte_id FROM alze.reporte
+                                    WHERE unidad_id=%s AND fecha=%s""",
+                                 (r["unidad_id"], ayer)).fetchone()
+        if not previo:
+            self.anota("V7", "no_verificable", "todas",
+                       f"No hay reporte del {ayer} con el cual comparar el arrastre")
+            return
+        filas = self.cx.execute("""
+            SELECT p.etiqueta_reporte e, hoy.ex_inicial, ayer.ex_final
+            FROM alze.fact_existencia hoy
+            JOIN alze.parvada p ON p.parvada_id=hoy.parvada_id
+            JOIN alze.fact_existencia ayer ON ayer.parvada_id=hoy.parvada_id
+                 AND ayer.fecha=%s AND ayer.vigente
+            WHERE hoy.reporte_id=%s AND hoy.vigente""", (ayer, rep)).fetchall()
+        malas = 0
+        for f in filas:
+            if f["ex_inicial"] != f["ex_final"]:
+                malas += 1
+                self.anota("V7", "error", f"caseta {f['e']}",
+                           "La existencia inicial de hoy no es la final de ayer",
+                           f["ex_final"], f["ex_inicial"])
+        if filas and not malas:
+            self.anota("V7", "ok", "todas",
+                       f"El arrastre desde {ayer} empata exacto en las {len(filas)} casetas")
+
+    # ------------------------------------------------------------------ V8
+    def v8_edad(self, rep):
+        r = self.cx.execute("SELECT unidad_id, fecha FROM alze.reporte WHERE reporte_id=%s",
+                            (rep,)).fetchone()
+        filas = self.cx.execute("""
+            SELECT p.etiqueta_reporte e, hoy.edad_dias_total h, ant.edad_dias_total a,
+                   (hoy.fecha - ant.fecha) dias
+            FROM alze.fact_existencia hoy
+            JOIN alze.parvada p ON p.parvada_id=hoy.parvada_id
+            JOIN alze.fact_existencia ant ON ant.parvada_id=hoy.parvada_id
+                 AND ant.fecha < hoy.fecha AND ant.vigente
+            WHERE hoy.reporte_id=%s AND hoy.vigente
+              AND ant.fecha = (SELECT max(fecha) FROM alze.fact_existencia x
+                               WHERE x.parvada_id=hoy.parvada_id AND x.fecha<hoy.fecha AND x.vigente)
+        """, (rep,)).fetchall()
+        if not filas:
+            self.anota("V8", "no_verificable", "todas", "No hay un reporte anterior de estas parvadas")
+            return
+        malas = 0
+        for f in filas:
+            if f["h"] is None or f["a"] is None:
+                continue
+            if f["h"] - f["a"] != f["dias"]:
+                malas += 1
+                self.anota("V8", "error", f"caseta {f['e']}",
+                           f"La edad no avanzó los {f['dias']} día(s) transcurridos",
+                           f["a"] + f["dias"], f["h"])
+        if not malas:
+            self.anota("V8", "ok", "todas",
+                       f"La edad avanza exacto en las {len(filas)} casetas")
+
+    # ----------------------------------------------------------------- V8b
+    def v8b_nacimiento(self, rep):
+        filas = self.cx.execute("""
+            SELECT p.etiqueta_reporte e,
+                   count(DISTINCT f.fecha - (f.edad_dias_total || ' days')::interval) n
+            FROM alze.fact_existencia f JOIN alze.parvada p ON p.parvada_id=f.parvada_id
+            WHERE f.parvada_id IN (SELECT parvada_id FROM alze.fact_existencia WHERE reporte_id=%s)
+              AND f.vigente AND f.edad_dias_total IS NOT NULL
+            GROUP BY p.etiqueta_reporte HAVING count(*) > 1""", (rep,)).fetchall()
+        malas = [f for f in filas if f["n"] > 1]
+        for f in malas:
+            self.anota("V8b", "warn", f"caseta {f['e']}",
+                       "La fecha de nacimiento derivada cambia entre reportes", 1, f["n"])
+        if filas and not malas:
+            self.anota("V8b", "ok", "todas",
+                       "La fecha de nacimiento derivada es la misma desde todos los reportes")
+
+    # ------------------------------------------------------------------ V9
+    def v9_capacidad(self, rep):
+        filas = self.cx.execute("""
+            SELECT c.caseta_id, c.capacidad_aves cap, sum(f.ex_final) aves
+            FROM alze.fact_existencia f
+            JOIN alze.parvada p ON p.parvada_id=f.parvada_id
+            JOIN alze.dim_caseta c ON c.caseta_id=p.caseta_id
+            WHERE f.reporte_id=%s AND f.vigente
+            GROUP BY c.caseta_id, c.capacidad_aves""", (rep,)).fetchall()
+        malas = 0
+        for f in filas:
+            if f["aves"] and f["aves"] > f["cap"]:
+                malas += 1
+                self.anota("V9", "warn", f["caseta_id"],
+                           "Hay más aves que la capacidad registrada de la caseta física",
+                           f["cap"], f["aves"])
+        if filas and not malas:
+            self.anota("V9", "ok", "todas", "Ninguna caseta excede su capacidad")
+
+    # ----------------------------------------------------------- V10 y V11
+    def v10_v11_coherencia(self, rep):
+        mal10 = self.cx.execute("""SELECT count(*) n FROM alze.fact_existencia
+                                   WHERE reporte_id=%s AND vigente
+                                     AND ex_inicial=0 AND pct_mortalidad IS NOT NULL""",
+                                (rep,)).fetchone()["n"]
+        self.anota("V10", "error" if mal10 else "ok", "todas",
+                   "Hay % de mortalidad calculado sobre cero aves" if mal10
+                   else "Sin división por cero en el % de mortalidad", 0, mal10)
+        absurdo = self.cx.execute("""SELECT count(*) n FROM alze.fact_existencia
+                                     WHERE reporte_id=%s AND vigente AND pct_mortalidad > 100""",
+                                  (rep,)).fetchone()["n"]
+        if absurdo:
+            self.anota("V10", "error", "todas",
+                       "Hay % de mortalidad mayor a 100: revisar la transcripción", "<=100", absurdo)
+        mal11 = self.cx.execute("""SELECT count(*) n FROM alze.fact_existencia
+                                   WHERE reporte_id=%s AND vigente AND ex_final < 0""",
+                                (rep,)).fetchone()["n"]
+        self.anota("V11", "error" if mal11 else "ok", "todas",
+                   "Hay existencia final negativa" if mal11
+                   else "Ninguna existencia final es negativa", 0, mal11)
+
+    # ------------------------------------------------------------------ R4
+    def r4_bloque_derecho(self, rep):
+        f = self.cx.execute("""
+            SELECT count(*) n,
+                   count(*) FILTER (WHERE b1_piezas IS NULL AND extra_piezas IS NULL
+                                      AND yema_piezas IS NULL) ilegibles,
+                   COALESCE(sum(piezas_total),0) total
+            FROM alze.fact_produccion WHERE reporte_id=%s AND vigente""", (rep,)).fetchone()
+        if not f["n"]:
+            return
+        comp = self.cx.execute("""
+            SELECT COALESCE(sum(COALESCE(bueno_piezas,0)+COALESCE(b1_piezas,0)
+                   +COALESCE(extra_piezas,0)+COALESCE(roto1_piezas,0)+COALESCE(roto2_piezas,0)
+                   +COALESCE(manchado_piezas,0)+COALESCE(fragil1_piezas,0)
+                   +COALESCE(fragil2_piezas,0)+COALESCE(yema_piezas,0)),0) s
+            FROM alze.fact_produccion WHERE reporte_id=%s AND vigente""", (rep,)).fetchone()["s"]
+        falta = int(f["total"]) - int(comp)
+        if f["ilegibles"] == f["n"]:
+            pct = falta / f["total"] * 100 if f["total"] else 0
+            self.anota("R4", "warn", "YEMA · B1 · EXTRA",
+                       f"El bloque derecho no se pudo leer en ninguna caseta. "
+                       f"Quedan {falta:,} piezas sin desglosar ({pct:.1f}% del día), "
+                       f"y el B1 es huevo de primera", 0, falta)
+        elif falta > 0:
+            self.anota("R4", "warn", "YEMA · B1 · EXTRA",
+                       f"Bloque derecho parcialmente ilegible: {falta:,} piezas sin desglosar",
+                       0, falta)
+        else:
+            self.anota("R4", "ok", "YEMA · B1 · EXTRA",
+                       "El bloque derecho se leyó completo")
+
+
+ORDEN = [("V1", "v1_balance_aves"), ("V2", "v2_suma_contra_total"), ("V3", "v3_pct_declarado"),
+         ("V4", "v4_balance_silo"), ("V5", "v5_casetas_contra_silos"), ("V6", "v6_envases"),
+         ("V7", "v7_arrastre"), ("V8", "v8_edad"), ("V8b", "v8b_nacimiento"),
+         ("V9", "v9_capacidad"), ("V10", "v10_v11_coherencia"), ("R4", "r4_bloque_derecho")]
+
+
+def validar(reportes=None):
+    with psycopg.connect(DSN, row_factory=dict_row, autocommit=True) as cx:
+        if reportes is None:
+            reportes = [r["reporte_id"] for r in cx.execute(
+                "SELECT reporte_id FROM alze.reporte ORDER BY fecha, unidad_id").fetchall()]
+        salida = []
+        for rep in reportes:
+            m = Motor(cx)
+            for codigo, metodo in ORDEN:
+                if codigo not in m.reglas:
+                    continue          # regla desactivada desde la configuracion
+                try:
+                    getattr(m, metodo)(rep)
+                except Exception as exc:
+                    m.anota(codigo, "error", "motor",
+                            f"La regla falló al ejecutarse: {str(exc)[:120]}")
+            # V12 lo levanta el normalizador; aqui solo se conserva
+            cx.execute("""DELETE FROM alze.validacion
+                          WHERE reporte_id=%s AND NOT resuelta AND regla <> 'V12'""", (rep,))
+            for r in m.resultados:
+                cx.execute("""INSERT INTO alze.validacion
+                    (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                    (rep, r["regla"], r["nivel"], r["entidad"], r["mensaje"],
+                     r["valor_esperado"], r["valor_hallado"]))
+            conteo = {n: sum(1 for x in m.resultados if x["nivel"] == n)
+                      for n in ("ok", "warn", "error", "no_verificable")}
+            salida.append({"reporte_id": rep, **conteo, "total": len(m.resultados)})
+        return salida
+
+
+if __name__ == "__main__":
+    import sys
+    for r in validar(sys.argv[1:] or None):
+        print(f"{r['reporte_id']}: ok={r['ok']} avisos={r['warn']} errores={r['error']} "
+              f"no_verificables={r['no_verificable']}")

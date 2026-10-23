@@ -1,0 +1,13 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrar · ALZE Avícola</title>
+<link rel="stylesheet" href="/estaticos/estilo.css"></head><body><div class="entrar"><div class="caja">
+<h1>ALZE Avícola</h1><p class="sub" style="margin-bottom:24px">Captura de reportes de granja</p>
+{% if error %}<div class="aviso w">{{ error }}</div>{% endif %}
+<form method="post" action="/entrar">
+<div class="campo"><label for="usuario">Usuario</label>
+<input id="usuario" name="usuario" value="{{ usuario or '' }}" autofocus required autocomplete="username"></div>
+<div class="campo"><label for="clave">Contraseña</label>
+<input id="clave" name="clave" type="password" required autocomplete="current-password"></div>
+<button style="width:100%;margin-top:6px">Entrar</button></form>
+<p class="ayuda" style="margin-top:20px;text-align:center">{{ empresa }}</p>
+</div></div></body></html>

@@ -1,0 +1,186 @@
+{% extends "base.html" %}{% block titulo %}{{ rep.reporte_id }}{% endblock %}{% block cuerpo %}
+{% if paso %}
+<p class="ayuda"><a href="/dia">Día a día</a> / <a href="/dia/{{ paso.dia }}">{{ paso.dia.strftime('%d/%m/%Y') }}</a> / cotejar</p>
+<div class="tarjeta" style="border-color:var(--acento);margin-bottom:18px">
+  <b>Paso {{ paso.n or '?' }} de {{ paso.total }}</b> &middot;
+  {{ paso.cotejados }} de {{ paso.total }} cotejados en este día.
+  <div class="ayuda" style="margin-top:6px">Compara la tabla contra la foto y corrige lo que haga
+  falta. Abajo, en «Qué revisar», están las celdas que el modelo no pudo leer o donde las dos
+  lecturas no coincidieron. Cuando quede bien, da OK: eso <b>no firma nada</b> todavía.</div>
+</div>
+{% else %}
+<p class="ayuda"><a href="/validacion">Cola de validación</a> / {{ rep.reporte_id }}</p>
+{% endif %}
+<h1>{{ rep.unidad }} &middot; {{ rep.fecha.strftime('%d/%m/%Y') }}</h1>
+<p class="sub">
+{% if rep.estado=='validado' %}<span class="eti ok">validado</span> Este reporte ya está firmado. Los datos son reales.
+{% elif rep.estado=='devuelto' %}<span class="eti er">devuelto</span> Requiere volver a transcribirse.
+{% else %}<span class="eti wa">{{ rep.estado|replace('_',' ') }}</span> Los datos son <b>provisionales</b> hasta que se firme.{% endif %}
+</p>
+
+<div class="rejilla">
+<div class="dato"><div class="t">Casetas</div><div class="n">{{ resumen.casetas }}</div></div>
+<div class="dato"><div class="t">Piezas</div><div class="n">{{ '{:,}'.format(resumen.piezas) }}</div></div>
+<div class="dato {% if validaciones|selectattr('nivel','equalto','error')|selectattr('resuelta','equalto',false)|list %}wa{% else %}ok{% endif %}">
+  <div class="t">Errores abiertos</div>
+  <div class="n">{{ validaciones|selectattr('nivel','equalto','error')|rejectattr('resuelta')|list|length }}</div></div>
+<div class="dato"><div class="t">Correcciones</div><div class="n">{{ correcciones|length }}</div></div>
+</div>
+
+<div class="doble">
+<div class="foto">
+  <div class="grupo" style="margin-top:0">Foto del reporte</div>
+  {% if hay_imagen %}
+    <div class="marco" id="marco"><img id="foto" src="/imagen/{{ rep.reporte_id }}" alt="Reporte"></div>
+    <div class="controles">
+      <button type="button" class="sec mini" onclick="girar(-90)">&#8634; Girar</button>
+      <button type="button" class="sec mini" onclick="girar(90)">Girar &#8635;</button>
+      <button type="button" class="sec mini" onclick="zoom(0.2)">Acercar +</button>
+      <button type="button" class="sec mini" onclick="zoom(-0.2)">Alejar &minus;</button>
+      <button type="button" class="sec mini" onclick="reset()">Restablecer</button>
+    </div>
+    <p class="ayuda">Arrastra la imagen para moverla.</p>
+  {% else %}
+    <div class="tarjeta"><p class="ayuda" style="margin:0">
+      Todavía no hay imagen guardada para este reporte. Cuando el receptor de WhatsApp
+      esté conectado, la foto aparecerá aquí junto a la captura.<br><br>
+      Archivo de origen: <code>{{ rep.archivo_origen }}</code></p></div>
+  {% endif %}
+</div>
+
+<div class="datos">
+  <div class="grupo" style="margin-top:0">Validaciones</div>
+  <div class="tabla"><table><tbody>
+  {% for v in validaciones %}<tr>
+    <td style="width:52px"><code>{{ v.regla }}</code></td>
+    <td style="width:96px">{% if v.nivel=='error' %}<span class="eti er">error</span>
+      {% elif v.nivel=='warn' %}<span class="eti wa">aviso</span>
+      {% elif v.nivel=='no_verificable' %}<span class="eti gr">no verif.</span>
+      {% else %}<span class="eti ok">ok</span>{% endif %}</td>
+    <td><b>{{ v.entidad }}</b> &mdash; {{ v.mensaje }}
+      {% if v.valor_esperado is not none %}<div class="ayuda">esperado <code>{{ v.valor_esperado }}</code>
+        &middot; hallado <code>{{ v.valor_hallado }}</code></div>{% endif %}
+      {% if v.resuelta %}<div class="ayuda">resuelta por {{ v.resuelta_por }}</div>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+</div>
+</div>
+
+{% if puede_corregir and rep.estado != 'validado' %}
+<form method="post" action="/validacion/{{ rep.reporte_id }}/celdas" id="frmceldas">
+{% endif %}
+{% for clave, b in bloques.items() %}
+  <div class="grupo">{{ b.titulo }}</div>
+  <div class="tabla"><table><thead><tr><th>Renglón</th>
+    {% for c in b.cols %}<th>{{ c[1] }}</th>{% endfor %}</tr></thead><tbody>
+  {% for f in b.filas %}<tr>
+    <td><b>{{ f.etiqueta or '—' }}</b></td>
+    {% for c in b.cols %}
+    <td>{% if puede_corregir and rep.estado != 'validado' %}
+      <input name="c|{{ clave }}|{{ f.fila }}|{{ c[0] }}" value="{{ f[c[0]] if f[c[0]] is not none else '' }}"
+        class="celda {% if f[c[0]] is none %}nulo{% endif %}" form="frmceldas"
+        {% if f[c[0]] is none %}placeholder="nulo"{% endif %}>
+    {% else %}
+      {% if f[c[0]] is none %}<span class="eti er">nulo</span>{% else %}{{ f[c[0]] }}{% endif %}
+    {% endif %}</td>{% endfor %}
+  </tr>{% endfor %}
+  </tbody></table></div>
+{% endfor %}
+
+{% if puede_corregir and rep.estado != 'validado' %}
+  <div class="tarjeta">
+    <div class="campo"><label>Motivo de las correcciones</label>
+      <input name="motivo" form="frmceldas" placeholder="Se releyó contra el papel" value=""></div>
+    <button form="frmceldas">Guardar correcciones y recalcular</button>
+    <span class="ayuda" style="margin-left:10px">Cada celda corregida queda registrada con su valor anterior.</span>
+  </div>
+{% endif %}
+
+{% if firmas %}
+{% if paso and puede_corregir and rep.estado != 'validado' %}
+  <div class="grupo">¿Ya quedó?</div>
+  <div class="tarjeta">
+  <form method="post" action="/dia/{{ paso.dia }}/ok/{{ rep.reporte_id }}">
+    <div class="campo"><label>Nota del cotejo (opcional)</label>
+      <input name="nota" placeholder="qué corregiste, o por qué lo dejas así"></div>
+    <label class="ayuda" style="display:block;margin:8px 0">
+      <input type="checkbox" name="aun_con_errores" value="1"> Dar OK aunque queden errores sin
+      resolver — solo si ya revisaste la foto y el papel efectivamente dice eso.</label>
+    <button>{% if paso.ya_cotejado %}Volver a dar OK{% else %}Doy OK{% endif %}{% if paso.siguiente and paso.siguiente != rep.reporte_id %} y sigo con el siguiente{% endif %}</button>
+    <div class="ayuda" style="margin-top:8px">Dar OK quiere decir «ya comparé esto contra la foto».
+    <b>No firma nada.</b> La firma es otra cosa y se hace al
+    <a href="/dia/{{ paso.dia }}">cerrar el día completo</a>, cuando ya no quede nada pendiente.</div>
+  </form>
+  </div>
+{% endif %}
+
+<div class="grupo">Firmas</div>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Dictamen</th><th>Capturó</th>
+<th>Firma como responsable</th><th>Observaciones</th></tr></thead><tbody>
+{% for f in firmas %}<tr>
+<td class="ayuda">{{ f.validado_en.strftime('%d/%m/%Y %H:%M') }}</td>
+<td>{% if f.resultado=='devuelto' %}<span class="eti er">devuelto</span>
+    {% elif f.resultado=='aprobado' %}<span class="eti ok">aprobado</span>
+    {% else %}<span class="eti wa">con correcciones</span>{% endif %}</td>
+<td>{{ f.capturo_nombre or '—' }} <span class="ayuda">({{ f.capturo_usuario or 'sin usuario' }})</span></td>
+<td><b>{{ f.responsable }}</b>{% if f.firma_delegada %} <span class="eti wa">delegada</span>{% endif %}</td>
+<td class="ayuda">{{ f.observaciones or '' }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+
+{% if puede_firmar and rep.estado != 'validado' %}
+<div class="grupo">Dictamen</div>
+<div class="tarjeta"><form method="post" action="/validacion/{{ rep.reporte_id }}/dictamen">
+<div class="fila2">
+  <div class="campo"><label>Resultado</label><select name="resultado">
+    <option value="aprobado">Aprobado</option>
+    <option value="aprobado_con_correcciones">Aprobado con correcciones</option>
+    <option value="devuelto">Devuelto</option></select></div>
+  <div class="campo"><label>Quién firma como responsable</label>
+    <select name="persona_id">
+      <option value="">{{ u.nombre }} (yo)</option>
+      {% for p in personas %}<option value="{{ p.persona_id }}"
+        {% if p.persona_id==mi_persona %}selected{% endif %}>{{ p.nombre }} — {{ p.tipo|replace('_',' ') }}</option>{% endfor %}
+    </select>
+    <div class="ayuda">Se registra <b>quién capturó</b> ({{ u.usuario }}) y <b>quién firma</b>, por separado.</div></div>
+</div>
+<div class="campo"><label>Observaciones</label><input name="observaciones"
+  placeholder="Obligatorio si se devuelve"></div>
+<button>Registrar dictamen</button>
+</form></div>
+{% endif %}
+
+{% if correcciones %}
+<div class="grupo">Correcciones</div>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Renglón</th><th>Campo</th>
+<th>Antes</th><th>Después</th><th>Quién</th><th>Motivo</th></tr></thead><tbody>
+{% for c in correcciones %}<tr>
+<td class="ayuda">{{ c.corregido_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ c.llave.split('|')[1] }}</td><td><code>{{ c.campo }}</code></td>
+<td class="ayuda">{{ c.valor_anterior if c.valor_anterior is not none else 'nulo' }}</td>
+<td><b>{{ c.valor_nuevo if c.valor_nuevo is not none else 'nulo' }}</b></td>
+<td class="ayuda">{{ c.corregido_por }}</td><td class="ayuda">{{ c.motivo }}</td>
+</tr>{% endfor %}</tbody></table></div>{% endif %}
+
+<script>
+let g=0,z=1,x=0,y=0,arr=false,x0=0,y0=0;
+const im=document.getElementById('foto');
+function pinta(){ if(im) im.style.transform=`translate(${x}px,${y}px) rotate(${g}deg) scale(${z})`; }
+function girar(d){ g=(g+d)%360; pinta(); }
+function zoom(d){ z=Math.min(6,Math.max(0.2,z+d)); pinta(); }
+function reset(){ g=0;z=1;x=0;y=0; pinta(); }
+if(im){
+  im.addEventListener('mousedown',e=>{arr=true;x0=e.clientX-x;y0=e.clientY-y;e.preventDefault();});
+  window.addEventListener('mousemove',e=>{if(arr){x=e.clientX-x0;y=e.clientY-y0;pinta();}});
+  window.addEventListener('mouseup',()=>arr=false);
+  document.getElementById('marco').addEventListener('wheel',e=>{
+    e.preventDefault(); zoom(e.deltaY<0?0.15:-0.15); },{passive:false});
+}
+// Enter en una celda salta a la siguiente
+document.querySelectorAll('input.celda').forEach((el,i,todas)=>{
+  el.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){ e.preventDefault(); (todas[i+1]||todas[0]).focus(); }
+  });
+  el.addEventListener('input',()=>el.classList.add('tocada'));
+});
+</script>
+{% endblock %}

@@ -1,0 +1,115 @@
+{% extends "base.html" %}{% block titulo %}Ensayo #{{ img.imagen_id }}{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/laboratorio">Laboratorio</a> / foto #{{ img.imagen_id }}</p>
+<h1>Paso a paso</h1>
+<p class="sub">{{ img.nombre_origen }} · {{ (img.bytes / 1024)|round|int }} KB
+{%- if img.ancho %} · {{ img.ancho }}×{{ img.alto }} px{% endif %}
+{%- if img.nitidez is not none %} · nitidez {{ img.nitidez }}{% endif %}</p>
+
+{% if not existe_archivo %}
+<div class="aviso w">El archivo ya no está en disco: <code>{{ img.ruta }}</code></div>
+{% endif %}
+
+<div class="doble">
+<div>
+  <div class="grupo" style="margin-top:0">La foto</div>
+  {% if existe_archivo %}
+  <img src="/imagenes/{{ img.imagen_id }}/archivo" style="max-width:100%;border-radius:8px;border:1px solid var(--linea)">
+  {% endif %}
+  <p class="ayuda">En disco: <code>{{ img.ruta }}</code></p>
+</div>
+
+<div>
+  <div class="grupo" style="margin-top:0">1 · Preparar</div>
+  <div class="tarjeta">
+  <p class="ayuda" style="margin-top:0">Endereza con la orientación de la cámara, sube el contraste y
+  reduce a 2576 px. <b>No llama al modelo, no cuesta nada, no escribe nada.</b></p>
+  <form method="post" action="/laboratorio/{{ img.imagen_id }}/preparar">
+    <button class="sec">Preparar y ver el resultado</button></form>
+  </div>
+
+  <div class="grupo">2 · Leer con el modelo <span class="ayuda">(en seco)</span></div>
+  <div class="tarjeta">
+  <form method="post" action="/laboratorio/{{ img.imagen_id }}/leer">
+    <div class="fila2">
+      <div class="campo"><label>¿Qué bloque?</label>
+        <select name="bloque">
+          <option value="todos">La hoja completa</option>
+          {% for b in bloques %}<option value="{{ b }}">Solo {{ b }}</option>{% endfor %}
+        </select>
+        <div class="ayuda">Un solo bloque cuesta una fracción de la hoja completa.</div></div>
+      <div class="campo"><label>Doble lectura</label>
+        <select name="doble">
+          <option value="no">No, una sola pasada</option>
+          <option value="si" {% if doble %}selected{% endif %}>Sí, dos pasadas y comparar</option>
+        </select></div>
+      <div class="campo"><label>¿Con qué cliente?</label>
+        <select name="modo">
+          <option value="real" {% if hay_llave %}selected{% endif %}>El modelo de verdad</option>
+          <option value="demostracion" {% if not hay_llave %}selected{% endif %}>Demostración (sin gastar)</option>
+        </select>
+        <div class="ayuda">La demostración devuelve datos inventados: sirve para recorrer el flujo,
+        y <b>no se puede guardar</b>.</div></div>
+    </div>
+    <button>Leer y enseñar el resultado</button>
+    <div class="ayuda" style="margin-top:8px">Esto llama al modelo y <b>no escribe nada</b> en la
+    capa cruda. Solo enseña lo que devolvió.</div>
+  </form>
+  </div>
+
+  <div class="grupo">3 · Guardar <span class="ayuda">(sí escribe)</span></div>
+  <div class="tarjeta">
+  <p class="ayuda" style="margin-top:0">Toma la última lectura y crea el reporte en estado
+  <b>transcrito</b>. Es el primer paso que toca la base, y por eso va aparte.</p>
+  <form method="post" action="/laboratorio/{{ img.imagen_id }}/guardar">
+    <button class="sec" {% if not ultima_lectura %}disabled{% endif %}>Guardar la última lectura</button>
+    {% if not ultima_lectura %}<div class="ayuda" style="margin-top:8px">Primero hay que leer.</div>
+    {% elif ultima_lectura.simulado %}<div class="ayuda" style="margin-top:8px">La última lectura fue
+    simulada: no se puede guardar.</div>{% endif %}
+  </form>
+  </div>
+
+  <div class="grupo">4 · Normalizar y validar</div>
+  <div class="tarjeta">
+  <p class="ayuda" style="margin-top:0">Convierte la capa cruda en hechos y levanta las validaciones.
+  Todo nace provisional.</p>
+  <form method="post" action="/laboratorio/{{ img.imagen_id }}/normalizar">
+    <button class="sec" {% if not img.rep %}disabled{% endif %}>Normalizar</button></form>
+  {% if img.rep %}<p class="ayuda" style="margin-top:10px">Reporte
+    <a href="/validacion/{{ img.rep }}"><code>{{ img.rep }}</code></a> · {{ img.estado_rep }}</p>{% endif %}
+  </div>
+
+  <div class="grupo">Volver a empezar</div>
+  <div class="tarjeta">
+  <form method="post" action="/laboratorio/{{ img.imagen_id }}/deshacer">
+    <button class="sec" {% if not img.rep %}disabled{% endif %}>Deshacer lo que escribió este ensayo</button>
+    <div class="ayuda" style="margin-top:8px">Borra el reporte, su capa cruda y sus hechos, y devuelve
+    la foto a «sin leer» para repetir. <b>Un reporte ya firmado no se toca</b>: probar no puede
+    deshacer una firma.</div>
+  </form>
+  </div>
+</div>
+</div>
+
+<h2>Qué pasó en cada paso</h2>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Paso</th><th>¿Escribió?</th>
+<th class="n">Costo</th><th class="n">Tiempo</th><th>Resultado</th></tr></thead><tbody>
+{% for e in ensayos %}<tr>
+<td class="ayuda">{{ e.corrida_en.strftime('%d/%m %H:%M:%S') }}</td>
+<td><code>{{ e.paso }}</code>{% if e.simulado %} <span class="eti gr">simulado</span>{% endif %}</td>
+<td>{% if e.en_seco %}<span class="eti gr">no</span>{% else %}<span class="eti wa">sí</span>{% endif %}</td>
+<td class="n">{% if e.costo_usd %}${{ '%.4f'|format(e.costo_usd) }}{% else %}—{% endif %}</td>
+<td class="n">{{ '%.1f'|format(e.segundos or 0) }} s</td>
+<td class="ayuda">{{ e.resumen or '' }}</td>
+</tr>{% endfor %}
+{% if not ensayos %}<tr><td colspan="6" class="ayuda">Todavía no has corrido ningún paso.</td></tr>{% endif %}
+</tbody></table></div>
+
+{% if ultima_lectura %}
+<h2>Lo que devolvió el modelo, tal cual</h2>
+<p class="ayuda" style="margin-top:-8px">Sin adornos, para poder ver exactamente qué leyó y qué dejó
+en blanco. Los nulos son celdas que no pudo leer con certeza.</p>
+<div class="tarjeta" style="overflow-x:auto">
+<pre style="margin:0;font-size:12px;line-height:1.5">{{ ultima_lectura.salida | tojson(indent=2) }}</pre>
+</div>
+{% endif %}
+{% endblock %}

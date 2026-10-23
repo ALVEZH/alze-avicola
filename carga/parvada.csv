@@ -1,0 +1,69 @@
+parvada_id,unidad,caseta,raza,fecha_nacimiento,edad_ref,fecha_edad_ref,aves_existencia_ref,fecha_ingreso,aves_alojadas,estado,origen,estado_dato,observaciones
+S01-C1-20250619,S01,1,hyline_w80,2025-06-19,59.1,2026-08-07,28785,,,postura,deducido,provisional,
+S01-C2-20250722,S01,2,hyline_w80,2025-07-22,54.3,2026-08-07,29436,,,postura,deducido,provisional,
+S01-C3-20250722,S01,3,hyline_w80,2025-07-22,54.3,2026-08-07,29501,,,postura,deducido,provisional,
+S01-C4-20250722,S01,4,hyline_w80,2025-07-22,54.3,2026-08-07,28802,,,postura,deducido,provisional,
+S01-C5-20250821,S01,5,hyline_w80,2025-08-21,50.1,2026-08-07,27756,,,postura,deducido,provisional,
+S01-C6-20250821,S01,6,hyline_w80,2025-08-21,50.1,2026-08-07,28719,,,postura,deducido,provisional,
+S02-C1-20250922,S02,1,hyline_w80,2025-09-22,45.4,2026-08-07,27225,,,postura,deducido,provisional,
+S02-C2-20251229,S02,2,hyline_w80,2025-12-29,31.4,2026-08-07,26009,,,postura,deducido,provisional,
+S02-C3-20251128,S02,3,hyline_w80,2025-11-28,36.0,2026-08-07,29481,,,postura,deducido,provisional,
+S02-C4-20250922,S02,4,hyline_w80,2025-09-22,45.4,2026-08-07,27856,,,postura,deducido,provisional,
+S02-C5-20250922,S02,5,hyline_w80,2025-09-22,45.4,2026-08-07,22625,,,postura,deducido,provisional,
+S02-C6-20250828,S02,6,hyline_w80,2025-08-28,49.1,2026-08-07,29097,,,postura,deducido,provisional,
+S03-C1-20250213,S03,1,hyline_w80,2025-02-13,77.2,2026-08-08,16259,,,postura,deducido,provisional,
+S03-C1.1-20240614,S03,1.1,hyline_w80,2024-06-14,112.1,2026-08-08,4069,,,postura,deducido,provisional,Parvada de muda
+S03-C2-20250214,S03,2,hyline_w80,2025-02-14,77.1,2026-08-08,22798,,,postura,deducido,provisional,
+S03-C2.1-20240614,S03,2.1,hyline_w80,2024-06-14,112.1,2026-08-08,1191,,,postura,deducido,provisional,Parvada de muda
+S03-C3-20250318,S03,3,hyline_w80,2025-03-18,72.4,2026-08-08,26104,,,postura,deducido,provisional,
+S03-C4-20250318,S03,4,hyline_w80,2025-03-18,72.4,2026-08-08,25295,,,postura,deducido,provisional,
+S04-C1-20250330,S04,1,hyline_w80,2025-03-30,70.6,2026-08-08,15885,,,postura,deducido,provisional,
+S04-C2-VACIA,S04,2,,,,2026-08-08,,,,vacia,deducido,provisional,Renglon tachado con marcador
+S04-C3-20250413,S04,3,hyline_w80,2025-04-13,68.6,2026-08-08,12601,,,postura,deducido,provisional,
+S04-C4-20250413,S04,4,hyline_w80,2025-04-13,68.6,2026-08-08,19790,,,postura,deducido,provisional,
+S04-C5-20250413,S04,5,hyline_w80,2025-04-13,68.6,2026-08-08,13165,,,postura,deducido,provisional,
+S04-C6-20250622,S04,6,hyline_w80,2025-06-22,58.6,2026-08-08,19954,,,postura,deducido,provisional,
+S05-C1-20240606,S05,1,bovans_brown,2024-06-06,113.2,2026-08-08,8856,,,postura,deducido,provisional,Parvada de muda
+S05-C2-20250929,S05,2,bovans_brown,2025-09-29,44.5,2026-08-08,5695,,,postura,deducido,provisional,
+S06-C1-20251225,S06,1,hyline_w80,2025-12-25,32.2,2026-08-08,16224,,,postura,deducido,provisional,
+S06-C2-20251229,S06,2,hyline_w80,2025-12-29,31.5,2026-08-08,16382,,,postura,deducido,provisional,
+S06-C3-20251229,S06,3,hyline_w80,2025-12-29,31.5,2026-08-08,16683,,,postura,deducido,provisional,
+S06-C4-20251229,S06,4,hyline_w80,2025-12-29,31.5,2026-08-08,1191,,,postura,deducido,provisional,Existencia baja - revisar si se fusiono con 4.1
+S06-C4.1-20260126,S06,4.1,hyline_w80,2026-01-26,27.5,2026-08-08,13584,,,postura,deducido,provisional,
+S06-C5-20260126,S06,5,hyline_w80,2026-01-26,27.5,2026-08-08,16364,,,postura,deducido,provisional,
+S06-C6-20260129,S06,6,hyline_w80,2026-01-29,27.2,2026-08-08,16740,,,postura,deducido,provisional,
+S06-C7-20260202,S06,7,hyline_w80,2026-02-02,26.5,2026-08-08,17234,,,postura,deducido,provisional,
+S07-C1,S07,1,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S07-C2,S07,2,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S07-C3,S07,3,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S07-C4,S07,4,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S07-C5,S07,5,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S07-C6,S07,6,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S07-C7,S07,7,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S07-C8,S07,8,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S07-C9,S07,9,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE S07
+S08-C1-20260311,S08,1,bovans_brown,2026-03-11,21.3,2026-08-08,6998,,,postura,deducido,provisional,
+S08-C2-20240703,S08,2,bovans_brown,2024-07-03,109.3,2026-08-08,6146,,,postura,deducido,provisional,Parvada de muda
+S08-C3-20240829,S08,3,bovans_brown,2024-08-29,101.2,2026-08-08,3298,,,postura,deducido,provisional,Parvada de muda
+S08-C4-20260123,S08,4,bovans_brown,2026-01-23,28.1,2026-08-08,6923,,,postura,deducido,provisional,
+S08-C5-20260123,S08,5,bovans_brown,2026-01-23,28.1,2026-08-08,1359,,,postura,deducido,provisional,Marcada SP1 en el reporte
+S08-C6-20260311,S08,6,bovans_brown,2026-03-11,21.3,2026-08-08,3917,,,postura,deducido,provisional,Marcada SP2 en el reporte
+S09-C1-20251022,S09,1,hyline_w80,2025-10-22,41.2,2026-08-07,110231,,,postura,deducido,provisional,
+S09-C2-20241231,S09,2,hyline_w80,2024-12-31,83.3,2026-08-07,94123,,,postura,deducido,provisional,Parvada de muda
+S10-C1-VACIA,S10,1,,,,2026-08-08,,,,vacia,deducido,provisional,Sin datos en el reporte
+S10-C2-VACIA,S10,2,,,,2026-08-08,,,,vacia,deducido,provisional,Sin datos en el reporte
+S10-C3-VACIA,S10,3,,,,2026-08-08,,,,vacia,deducido,provisional,Sin datos en el reporte
+S10-C4-20241111,S10,4,hyline_w80,2024-11-11,90.5,2026-08-08,,,,postura,deducido,provisional,LECTURA INCIERTA - reverificar. Parvada de muda
+S10-C5-20241111,S10,5,hyline_w80,2024-11-11,90.5,2026-08-08,,,,postura,deducido,provisional,LECTURA INCIERTA - reverificar. Parvada de muda
+S10-C6-20241111,S10,6,hyline_w80,2024-11-11,90.5,2026-08-08,,,,postura,deducido,provisional,LECTURA INCIERTA - reverificar. Parvada de muda
+S10-C7-20241111,S10,7,hyline_w80,2024-11-11,90.5,2026-08-08,,,,postura,deducido,provisional,LECTURA INCIERTA. Salieron 5500 aves el 08-ago
+S10-C8-20241212,S10,8,hyline_w80,2024-12-12,86.2,2026-08-08,,,,postura,deducido,provisional,LECTURA INCIERTA - reverificar. Parvada de muda
+S10-C9-20241212,S10,9,hyline_w80,2024-12-12,86.2,2026-08-08,,,,postura,deducido,provisional,LECTURA INCIERTA - reverificar. Parvada de muda
+S11-C1-20250526,S11,1,hyline_w80,2025-05-26,62.5,2026-08-08,109001,,,postura,deducido,provisional,
+CC-CC1,CC,C1,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE CC
+CC-CC2,CC,C2,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE CC
+CC-CC3,CC,C3,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE CC
+CC-CD1,CC,D1,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE CC
+CC-CD2,CC,D2,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE CC
+CA-C2R,CA,2R,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE CA
+CA-C3R,CA,3R,,,,,,,,por_confirmar,sin_dato,pendiente,NO SE LEYO NINGUN REPORTE DE CA

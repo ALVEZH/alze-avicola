@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block titulo %}Inicio{% endblock %}{% block cuerpo %}
+<h1>Inicio</h1><p class="sub">Estado del sistema de captura.</p>
+<div class="rejilla">
+<div class="dato"><div class="t">Reportes</div><div class="n">{{ r.reportes }}</div></div>
+<div class="dato ok"><div class="t">Validados</div><div class="n">{{ r.validados }}</div></div>
+<div class="dato wa"><div class="t">Por validar</div><div class="n">{{ r.pendientes }}</div></div>
+<div class="dato"><div class="t">Parvadas</div><div class="n">{{ r.parvadas }}</div></div>
+<div class="dato"><div class="t">Unidades</div><div class="n">{{ r.unidades }}</div></div>
+<div class="dato"><div class="t">Usuarios</div><div class="n">{{ r.usuarios }}</div></div>
+</div>
+{% if faltantes %}<h2>Lo que falta para que el sistema opere completo</h2>
+<div class="tabla"><table><tbody>
+{% for t,d,url in faltantes %}<tr><td><b>{{ t }}</b><div class="ayuda">{{ d }}</div></td>
+<td style="width:120px;text-align:right"><a class="boton sec mini" href="{{ url }}">Resolver</a></td></tr>{% endfor %}
+</tbody></table></div>{% else %}
+<div class="aviso b">No hay configuración pendiente.</div>{% endif %}
+<div class="pie">Los datos sin firma de Control de Producción se consideran <b>provisionales</b> y así se reportan.</div>
+{% endblock %}

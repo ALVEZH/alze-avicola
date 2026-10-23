@@ -1,0 +1,299 @@
+"""
+ALZE — capa limpia. Convierte raw_* en fact_*.
+
+Reglas confirmadas contra los reportes reales de S03 y S04:
+
+  * La caja es de 360 piezas. La de EXTRA es de 240. Ambas configurables.
+  * En un campo de restos, la notacion "a+b" significa a cajas mas b piezas:
+    "3+67" = 3*360 + 67 = 1147.
+  * El TOTAL declarado de cada caseta suma EXACTO el renglon TOTAL del papel
+    (79,267 piezas en S03 del 05-ago). Por eso piezas_total sale del total
+    declarado y no de la suma de componentes.
+  * La diferencia entre componentes y total declarado NO es un error: es lo
+    que no se pudo leer del bloque derecho (YEMA/B1/EXTRA). Se guarda como
+    piezas_sin_desglosar para que se vea cuanto se esta perdiendo.
+  * La edad "76.6" es semana 76 dia 6. El dia va de 0 a 6, nunca de 1 a 7.
+  * Todo hecho nace 'provisional'. Solo la firma lo vuelve real.
+"""
+import os
+import re
+from datetime import date
+
+import psycopg
+from psycopg.rows import dict_row
+
+DSN = os.environ.get("AVICOLA_DB_DSN") or next(
+    l.split("=", 1)[1].strip() for l in open("/opt/avicola/.env", encoding="utf-8")
+    if l.startswith("AVICOLA_DB_DSN="))
+
+TIPOS_HUEVO = ["blanco", "roto1", "roto2", "manchado", "fragil1", "fragil2", "yema", "b1"]
+MAPA_FACT = {"blanco": "bueno_piezas", "roto1": "roto1_piezas", "roto2": "roto2_piezas",
+             "manchado": "manchado_piezas", "fragil1": "fragil1_piezas",
+             "fragil2": "fragil2_piezas", "yema": "yema_piezas", "b1": "b1_piezas"}
+
+
+# --------------------------------------------------------------------- utiles
+def config(cx, clave, defecto):
+    r = cx.execute("SELECT COALESCE(valor,valor_default) v FROM app.configuracion "
+                   "WHERE clave=%s", (clave,)).fetchone()
+    return (r["v"] if r and r["v"] is not None else defecto)
+
+
+def a_piezas(cajas, restos, por_caja):
+    """cajas + restos -> piezas. Acepta la notacion 'a+b' en restos."""
+    total = 0
+    c = (cajas or "").strip() if isinstance(cajas, str) else cajas
+    if c not in (None, ""):
+        total += int(float(c)) * por_caja
+    r = (restos or "").strip() if isinstance(restos, str) else restos
+    if r in (None, ""):
+        return total if (c not in (None, "")) else None
+    r = str(r)
+    if "+" in r:
+        a, b = r.split("+", 1)
+        return total + int(float(a)) * por_caja + int(float(b))
+    return total + int(float(r))
+
+
+def partir_edad(txt):
+    """'76.6' -> (76, 6). El dia va de 0 a 6."""
+    if not txt:
+        return None, None
+    m = re.match(r"^\s*(\d+)(?:[.,](\d))?\s*$", str(txt))
+    if not m:
+        return None, None
+    semana = int(m.group(1))
+    dia = int(m.group(2)) if m.group(2) is not None else 0
+    if not (0 <= semana <= 130) or not (0 <= dia <= 6):
+        return None, None
+    return semana, dia
+
+
+def a_entero(v):
+    if v in (None, ""):
+        return None
+    try:
+        return int(float(str(v).replace(",", "")))
+    except ValueError:
+        return None
+
+
+def a_decimal(v):
+    if v in (None, ""):
+        return None
+    try:
+        return float(str(v).replace(",", ""))
+    except ValueError:
+        return None
+
+
+# ------------------------------------------------------------ resolver parvada
+def resolver_parvada(cx, unidad_id, etiqueta, fecha):
+    """
+    (unidad, etiqueta del papel, fecha) -> parvada_id
+
+    Conservador a proposito: mientras 'fecha_ingreso' este vacio en el censo
+    (pendiente P-01b) solo se acepta la coincidencia cuando hay UNA sola
+    parvada posible. Con dos candidatas se devuelve None y se levanta V12,
+    en vez de elegir la mas probable.
+    """
+    filas = cx.execute("""
+        SELECT p.parvada_id, p.fecha_ingreso, p.fecha_salida
+        FROM alze.parvada p JOIN alze.dim_caseta c ON c.caseta_id = p.caseta_id
+        WHERE c.unidad_id = %s AND p.etiqueta_reporte = %s
+    """, (unidad_id, etiqueta)).fetchall()
+    if not filas:
+        return None, "no hay parvada con esa etiqueta en el censo"
+    vigentes = [f for f in filas
+                if (f["fecha_ingreso"] is None or f["fecha_ingreso"] <= fecha)
+                and (f["fecha_salida"] is None or f["fecha_salida"] >= fecha)]
+    if len(vigentes) == 1:
+        return vigentes[0]["parvada_id"], None
+    if not vigentes:
+        return None, "ninguna parvada vigente en esa fecha"
+    return None, f"{len(vigentes)} parvadas posibles: hace falta fecha_ingreso (P-01b)"
+
+
+# ----------------------------------------------------------------- normalizar
+def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
+    rep = cx.execute("SELECT * FROM alze.reporte WHERE reporte_id=%s", (reporte_id,)).fetchone()
+    if not rep:
+        return {"reporte_id": reporte_id, "error": "no existe"}
+    unidad, fecha = rep["unidad_id"], rep["fecha"]
+    res = {"reporte_id": reporte_id, "produccion": 0, "existencia": 0,
+           "alimento_caseta": 0, "alimento_silo": 0, "envases": 0,
+           "sin_parvada": [], "piezas_total": 0, "piezas_sin_desglosar": 0}
+
+    # ---- existencia primero: da las aves para calcular el % de postura ----
+    aves = {}
+    for f in cx.execute("SELECT * FROM alze.raw_existencia WHERE reporte_id=%s ORDER BY fila",
+                        (reporte_id,)).fetchall():
+        etiqueta = (f["etiqueta_caseta"] or "").strip()
+        if not etiqueta or etiqueta.upper() == "TOTAL":
+            continue
+        pid, motivo = resolver_parvada(cx, unidad, etiqueta, fecha)
+        if not pid:
+            res["sin_parvada"].append((etiqueta, motivo))
+            continue
+        sem, dia = partir_edad(f["edad"])
+        ini, mor = a_entero(f["ex_inicial"]), a_entero(f["mortalidad"])
+        ent, sal = a_entero(f["entradas"]) or 0, a_entero(f["salidas"]) or 0
+        fin = a_entero(f["ex_final"])
+        pct_mor = round(mor / ini * 100, 4) if (ini and mor is not None) else None
+        aves[etiqueta] = fin
+        cx.execute("""
+            INSERT INTO alze.fact_existencia
+              (fecha,parvada_id,reporte_id,edad_semanas,edad_dia,ex_inicial,entradas,
+               mortalidad,salidas,ex_final,pct_mortalidad)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (fecha,parvada_id,version) DO UPDATE SET
+              edad_semanas=EXCLUDED.edad_semanas, edad_dia=EXCLUDED.edad_dia,
+              ex_inicial=EXCLUDED.ex_inicial, entradas=EXCLUDED.entradas,
+              mortalidad=EXCLUDED.mortalidad, salidas=EXCLUDED.salidas,
+              ex_final=EXCLUDED.ex_final, pct_mortalidad=EXCLUDED.pct_mortalidad
+        """, (fecha, pid, reporte_id, sem, dia, ini, ent, mor, sal, fin, pct_mor))
+        res["existencia"] += 1
+
+    # ---- produccion ----
+    for f in cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s ORDER BY fila",
+                        (reporte_id,)).fetchall():
+        etiqueta = (f["etiqueta_caseta"] or "").strip()
+        if not etiqueta or etiqueta.upper() == "TOTAL":
+            continue
+        pid, motivo = resolver_parvada(cx, unidad, etiqueta, fecha)
+        if not pid:
+            if (etiqueta, motivo) not in res["sin_parvada"]:
+                res["sin_parvada"].append((etiqueta, motivo))
+            continue
+        comp = {}
+        for t in TIPOS_HUEVO:
+            comp[MAPA_FACT[t]] = a_piezas(f[f"{t}_cajas"], f[f"{t}_restos"], por_caja)
+        comp["extra_piezas"] = a_piezas(f["extra_cajas"], f["extra_restos"], por_caja_extra)
+
+        declarado = a_piezas(f["total_cajas"], f["total_restos"], por_caja)
+        suma_comp = sum(v for v in comp.values() if v)
+        total = declarado if declarado is not None else suma_comp
+        sin_desglosar = (total - suma_comp) if declarado is not None else 0
+
+        aves_fin = aves.get(etiqueta)
+        pct_calc = round(total / aves_fin * 100, 2) if (aves_fin and total) else None
+        pct_dec = a_decimal(f["pct_prod"])
+
+        cx.execute(f"""
+            INSERT INTO alze.fact_produccion
+              (fecha,parvada_id,reporte_id,{','.join(comp)},piezas_total,
+               pct_prod_declarado,pct_prod_calculado)
+            VALUES (%s,%s,%s,{','.join(['%s'] * len(comp))},%s,%s,%s)
+            ON CONFLICT (fecha,parvada_id,version) DO UPDATE SET
+              {','.join(f'{k}=EXCLUDED.{k}' for k in comp)},
+              piezas_total=EXCLUDED.piezas_total,
+              pct_prod_declarado=EXCLUDED.pct_prod_declarado,
+              pct_prod_calculado=EXCLUDED.pct_prod_calculado
+        """, (fecha, pid, reporte_id, *comp.values(), total, pct_dec, pct_calc))
+        res["produccion"] += 1
+        res["piezas_total"] += total or 0
+        res["piezas_sin_desglosar"] += sin_desglosar or 0
+
+    # ---- alimento ----
+    consumo_caseta: dict[str, float] = {}
+    for f in cx.execute("SELECT * FROM alze.raw_alimento WHERE reporte_id=%s ORDER BY fila",
+                        (reporte_id,)).fetchall():
+        etiqueta = (f["etiqueta_caseta"] or "").strip()
+        if not etiqueta or etiqueta.upper() == "TOTAL":
+            continue
+        es_silo = (f["es_silo"] or "").lower() in ("si", "sí", "true", "1")
+        if es_silo:
+            # El silo se identifica por (unidad, numero). Se crea si no existe:
+            # el papel lo declara, el catalogo todavia no (P-16/P-17).
+            numero = a_entero(re.sub(r"\D", "", etiqueta) or "0") or 1
+            silo_id = f"{unidad}-S{numero}"
+            cx.execute("""INSERT INTO alze.dim_silo (silo_id,unidad_id,numero)
+                          VALUES (%s,%s,%s) ON CONFLICT (silo_id) DO NOTHING""",
+                       (silo_id, unidad, numero))
+            cx.execute("""
+                INSERT INTO alze.fact_alimento_silo
+                  (fecha,silo_id,reporte_id,tipo_alimento,ex_inicial_kg,entrada_kg,
+                   consumo_kg,ex_final_kg,tinta)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (fecha,silo_id,version) DO UPDATE SET
+                  ex_inicial_kg=EXCLUDED.ex_inicial_kg, entrada_kg=EXCLUDED.entrada_kg,
+                  consumo_kg=EXCLUDED.consumo_kg, ex_final_kg=EXCLUDED.ex_final_kg
+            """, (fecha, silo_id, reporte_id, None,
+                  a_decimal(f["ex_inicial"]), a_decimal(f["entrada"]),
+                  a_decimal(f["consumo"]), a_decimal(f["ex_final"]), f["tinta"]))
+            res["alimento_silo"] += 1
+        else:
+            base = etiqueta.split(".")[0]
+            fila_c = cx.execute("""SELECT caseta_id FROM alze.dim_caseta
+                                   WHERE unidad_id=%s AND caseta=%s""", (unidad, base)).fetchone()
+            if not fila_c:
+                continue
+            # Las parvadas con decimal (1 y 1.1) comparten caseta fisica, asi que
+            # su consumo se acumula EN MEMORIA durante esta corrida. Acumularlo en
+            # la base con "consumo + EXCLUDED" haria crecer el dato en cada
+            # re-ejecucion, que es justo lo que V5 detecto.
+            cid = fila_c["caseta_id"]
+            consumo_caseta[cid] = (consumo_caseta.get(cid) or 0) + (a_decimal(f["consumo"]) or 0)
+            res["alimento_caseta"] += 1
+
+    for cid, kg in consumo_caseta.items():
+        cx.execute("""
+            INSERT INTO alze.fact_alimento_caseta (fecha,caseta_id,reporte_id,consumo_kg)
+            VALUES (%s,%s,%s,%s)
+            ON CONFLICT (fecha,caseta_id,version) DO UPDATE SET
+              consumo_kg = EXCLUDED.consumo_kg, reporte_id = EXCLUDED.reporte_id
+        """, (fecha, cid, reporte_id, kg))
+
+    # ---- envases ----
+    for f in cx.execute("SELECT * FROM alze.raw_envases WHERE reporte_id=%s ORDER BY fila",
+                        (reporte_id,)).fetchall():
+        tipo = (f["etiqueta_envase"] or "").strip()
+        if not tipo:
+            continue
+        if not cx.execute("SELECT 1 FROM alze.dim_envase WHERE tipo_envase=%s", (tipo,)).fetchone():
+            continue
+        cx.execute("""
+            INSERT INTO alze.fact_envases
+              (fecha,unidad_id,tipo_envase,reporte_id,ex_inicial,recibido,consumo,ex_final)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (fecha,unidad_id,tipo_envase,version) DO UPDATE SET
+              ex_inicial=EXCLUDED.ex_inicial, recibido=EXCLUDED.recibido,
+              consumo=EXCLUDED.consumo, ex_final=EXCLUDED.ex_final
+        """, (fecha, unidad, tipo, reporte_id, a_decimal(f["ex_inicial"]),
+              a_decimal(f["recibido"]), a_decimal(f["consumo"]), a_decimal(f["ex_final"])))
+        res["envases"] += 1
+
+    # V12: se limpian las del propio motor antes de volver a levantarlas,
+    # para que no queden hallazgos de corridas viejas.
+    cx.execute("DELETE FROM alze.validacion WHERE reporte_id=%s AND regla='V12' AND NOT resuelta",
+               (reporte_id,))
+    for etiqueta, motivo in res["sin_parvada"]:
+        cx.execute("""INSERT INTO alze.validacion
+                      (reporte_id,regla,nivel,entidad,mensaje,valor_hallado)
+                      VALUES (%s,'V12','error',%s,%s,%s)""",
+                   (reporte_id, f"caseta {etiqueta}",
+                    "No se pudo resolver la parvada: el hecho no se escribio", motivo))
+    return res
+
+
+def normalizar(reportes=None):
+    with psycopg.connect(DSN, row_factory=dict_row, autocommit=True) as cx:
+        por_caja = int(config(cx, "huevo.piezas_por_caja", "360"))
+        por_extra = int(config(cx, "huevo.piezas_por_caja_extra", "240"))
+        if reportes is None:
+            reportes = [r["reporte_id"] for r in cx.execute(
+                "SELECT reporte_id FROM alze.reporte ORDER BY fecha, unidad_id").fetchall()]
+        return [normalizar_reporte(cx, r, por_caja, por_extra) for r in reportes]
+
+
+if __name__ == "__main__":
+    import sys
+    for r in normalizar(sys.argv[1:] or None):
+        if r.get("error"):
+            print(f"{r['reporte_id']}: {r['error']}")
+            continue
+        print(f"{r['reporte_id']}: produccion={r['produccion']} existencia={r['existencia']} "
+              f"alim_caseta={r['alimento_caseta']} alim_silo={r['alimento_silo']} "
+              f"envases={r['envases']} piezas={r['piezas_total']:,}"
+              + (f" sin_desglosar={r['piezas_sin_desglosar']:,}" if r["piezas_sin_desglosar"] else "")
+              + (f"  SIN PARVADA: {r['sin_parvada']}" if r["sin_parvada"] else ""))

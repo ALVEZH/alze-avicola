@@ -1,0 +1,102 @@
+{% extends "base.html" %}{% block titulo %}Guía{% endblock %}{% block cuerpo %}
+<h1>Guía de la aplicación</h1>
+<p class="sub">Una sección por pantalla, con la <b>captura real</b> de cómo se ve hoy.
+Las imágenes se toman contra el sitio corriendo, así que si algo cambia, se regeneran y la
+guía deja de mentir.</p>
+
+<div class="aviso b">Las capturas se toman con un <b>usuario de ejemplo</b> de solo lectura que
+se crea y se borra en el momento: ninguna lleva el nombre de una persona real ni deja una sesión
+abierta. Los secretos salen enmascarados, como en la pantalla normal.</div>
+
+<h2>Cómo se trabaja, en cinco pasos</h2>
+<div class="tarjeta"><ol class="ayuda" style="margin:0;padding-left:20px;line-height:2">
+<li>Los encargados mandan la foto del reporte al grupo de WhatsApp, como siempre.</li>
+<li>El sistema la guarda intacta y la mide. <b>El original nunca se modifica.</b></li>
+<li>En su horario —o cuando lo pidas— el modelo la lee y la convierte en un reporte
+<b>transcrito</b>, que es provisional.</li>
+<li>En <a href="/dia">Día a día</a> comparas cada foto contra su interpretación, corriges lo que
+haga falta y das <b>OK</b>. Eso no firma nada.</li>
+<li>Cuando ya no queda ninguna pendiente, <b>cierras el día y firmas</b>. Ahí los datos dejan de
+ser provisionales.</li>
+</ol></div>
+
+<h2>Las pantallas</h2>
+<p class="ayuda" style="margin-top:-8px">{{ con_captura }} de {{ secciones|length }} con captura.
+{% if puede_regenerar %}
+<form method="post" action="/guia/regenerar" style="display:inline;margin-left:8px">
+  <button class="sec mini">Volver a tomarlas todas</button></form>{% endif %}</p>
+
+{% for s in secciones %}
+<div class="tarjeta">
+  <h3 style="margin-top:0">{{ s.titulo }} <span class="ayuda"><code>{{ s.ruta }}</code></span></h3>
+  <p class="ayuda">{{ s.explica }}</p>
+  {% if s.hay %}
+  <a href="{{ s.ruta }}"><img src="/estaticos/capturas/{{ s.archivo }}.png"
+     alt="Captura de {{ s.titulo }}" loading="lazy"
+     style="max-width:100%;border:1px solid var(--rule);border-radius:6px"></a>
+  <div class="ayuda" style="margin-top:6px">Tomada el
+    {{ s.cuando.strftime('%d/%m/%Y a las %H:%M') }} UTC</div>
+  {% else %}
+  <div class="aviso w">Falta la captura de esta pantalla.</div>
+  {% endif %}
+</div>
+{% endfor %}
+
+<h2>Guía del validador, paso a paso</h2>
+<div class="tarjeta"><ol class="ayuda" style="margin:0;padding-left:20px;line-height:2">
+<li>Entra a <a href="/dia">Día a día</a> y abre el día que toca.</li>
+<li>Pulsa <b>«Cotejar el siguiente»</b>. Se abre la foto junto a la tabla que leyó el modelo.</li>
+<li>Mira primero el panel de <b>Validaciones</b>: ahí están las celdas que no se pudieron leer y
+aquellas donde las dos lecturas no coincidieron.</li>
+<li>Corrige sobre la tabla lo que esté mal. Cada corrección queda registrada con tu nombre y con
+el valor anterior.</li>
+<li>Cuando el reporte esté bien, da <b>«Doy OK»</b>. Te lleva solo al siguiente.</li>
+<li>Con todo cotejado, vuelve al día y pulsa <b>«Cerrar el día y firmar»</b>. Elige quién firma
+como responsable si no eres tú.</li>
+</ol>
+<p class="ayuda"><b>Si una celda está vacía y no la puedes leer en la foto, déjala vacía.</b>
+Un hueco se corrige después; un número inventado se firma sin que nadie lo note.</p></div>
+
+<h2>Las {{ reglas|length }} revisiones, en lenguaje llano</h2>
+<div class="tabla"><table><thead><tr><th>Código</th><th>Qué revisa</th><th>Nivel</th>
+<th>Bloque</th></tr></thead><tbody>
+{% for r in reglas %}<tr>
+<td><code>{{ r.codigo }}</code></td>
+<td><b>{{ r.nombre }}</b><div class="ayuda">{{ r.descripcion }}</div></td>
+<td>{% if r.nivel=='error' %}<span class="eti er">error</span>
+    {% elif r.nivel=='warn' %}<span class="eti wa">aviso</span>
+    {% else %}<span class="eti gr">{{ r.nivel }}</span>{% endif %}
+    {% if not r.activa %}<span class="eti gr">apagada</span>{% endif %}</td>
+<td class="ayuda">{{ r.bloque }}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+
+<h2>Glosario</h2>
+<div class="tarjeta">
+<details open><summary>Parvada</summary><p class="ayuda">El lote de aves, y la unidad de análisis
+del sistema. No es lo mismo que la caseta: de la parvada sale la raza, y de la raza la curva contra
+la que se compara. Las casetas con decimal (1.1, 4.1) son <b>dos parvadas en la misma caseta
+física</b>, no casetas adicionales.</p></details>
+<details><summary>Caja de 360 · caja de EXTRA de 240</summary><p class="ayuda">Una caja normal
+trae 360 piezas. La de huevo EXTRA trae 240. Se descubrió cuadrando los totales: con 360 no
+cerraban y con 240 cierran exacto. Los dos valores son configurables.</p></details>
+<details><summary>«Blanco» = huevo bueno</summary><p class="ayuda">Es un nombre histórico del
+formato de papel, no un color. El color del huevo sale de la genética de la parvada: una parvada
+roja reporta en la columna «blanco» y eso es correcto.</p></details>
+<details><summary>B1</summary><p class="ayuda">Huevo de primera con imperfecciones leves. En
+bodega entra como peso 24. Sumarlo a segunda subestima la producción de primera.</p></details>
+<details><summary>Notación «3+67»</summary><p class="ayuda">Tres cajas más 67 piezas sueltas. Se
+guarda literal en la capa cruda y el sistema la convierte al calcular.</p></details>
+<details><summary>Edad «76.6»</summary><p class="ayuda">Semana 76, día 6. El día va de 0 a 6,
+nunca de 1 a 7.</p></details>
+<details><summary>Piezas sin desglosar</summary><p class="ayuda">Las que el papel declara en su
+renglón de TOTAL pero no reparte por tipo, normalmente porque el bloque derecho vino corrido o
+ilegible. Se cuentan aparte: repartirlas a ojo sería inventar.</p></details>
+<details><summary>Provisional contra real</summary><p class="ayuda">Provisional es lo que
+transcribió la máquina y nadie ha revisado. Real es lo que una persona comparó contra la foto y
+firmó. Solo lo firmado cuenta como dato de la empresa.</p></details>
+<details><summary>Cotejar contra firmar</summary><p class="ayuda">Cotejar es comparar una foto
+contra su interpretación y dar OK. Firmar es cerrar el día completo. Son dos actos distintos a
+propósito: firmar foto por foto obliga a decidir sin ver el día entero.</p></details>
+</div>
+{% endblock %}

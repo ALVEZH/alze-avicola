@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block titulo %}Roles{% endblock %}{% block cuerpo %}
+<h1>Roles y permisos</h1>
+<p class="sub">Cada permiso es una acción concreta que el código verifica. El rol <code>root</code> siempre tiene todo y no se edita.</p>
+<div class="rejilla">{% for r in roles %}<div class="dato"><div class="t">{{ r.nombre }}</div>
+<div class="n">{{ conteo[r.rol_id] }}</div><div class="ayuda">{{ r.descripcion }}</div></div>{% endfor %}</div>
+{% for rol in roles %}
+<h2>{{ rol.nombre }}{% if rol.es_sistema %} <span class="eti gr">de sistema</span>{% endif %}</h2>
+<form method="post"><input type="hidden" name="rol_id" value="{{ rol.rol_id }}">
+<input type="hidden" name="guardar" value="1">
+<div class="tabla"><table><thead><tr><th style="width:44px"></th><th>Permiso</th><th>Descripción</th></tr></thead><tbody>
+{% for modulo, permisos in modulos.items() %}
+<tr><td colspan="3" style="background:var(--sup2);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:700">{{ modulo }}</td></tr>
+{% for p in permisos %}<tr>
+<td><input type="checkbox" name="perm:{{ p.permiso }}" style="width:auto"
+ {% if (rol.rol_id,p.permiso) in asignados %}checked{% endif %}
+ {% if not puede_admin or rol.rol_id=='root' %}disabled{% endif %}></td>
+<td><code>{{ p.permiso }}</code>{% if p.sensible %} <span class="eti er">sensible</span>{% endif %}</td>
+<td class="ayuda">{{ p.descripcion }}</td></tr>{% endfor %}{% endfor %}
+</tbody></table></div>
+{% if puede_admin and rol.rol_id!='root' %}<button class="sec">Guardar permisos de {{ rol.nombre }}</button>{% endif %}
+</form>{% endfor %}{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% block titulo %}Configuración{% endblock %}{% block cuerpo %}
+<h1>Configuración</h1>
+<p class="sub">Parámetros de operación. Los marcados como <b>solo root</b> incluyen llaves de API y reglas críticas del negocio.</p>
+<form method="post">
+{% for grupo, filas in grupos.items() %}
+<div class="grupo">{{ grupo }}</div>
+<div class="tarjeta">
+{% for f in filas %}
+<div class="campo">
+  <label for="c{{ loop.index }}{{ f.clave|replace('.','') }}">{{ f.etiqueta }}
+    {% if f.nivel_edicion=='root' %}<span class="eti er" style="margin-left:6px">solo root</span>{% endif %}
+    {% if f.requerido %}<span class="eti gr" style="margin-left:4px">obligatorio</span>{% endif %}</label>
+  {% if f.tipo=='booleano' %}
+    <select name="cfg:{{ f.clave }}" {% if not f.editable %}disabled{% endif %}>
+      <option value="true" {% if f.valor_visible=='true' %}selected{% endif %}>Sí</option>
+      <option value="false" {% if f.valor_visible!='true' %}selected{% endif %}>No</option></select>
+  {% elif f.tipo=='opcion' %}
+    <select name="cfg:{{ f.clave }}" {% if not f.editable %}disabled{% endif %}>
+      {% for o in (f.opciones or '').split('|') %}<option {% if f.valor_visible==o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+  {% else %}
+    <input name="cfg:{{ f.clave }}" value="{{ f.valor_visible or '' }}"
+      {% if f.tipo=='hora' %}placeholder="HH:MM"{% endif %}
+      {% if not f.editable %}disabled{% endif %}>
+  {% endif %}
+  <div class="ayuda"><code>{{ f.clave }}</code>{% if f.descripcion %} — {{ f.descripcion }}{% endif %}</div>
+  {% if f.valor is not none and f.editable %}
+  <div class="ayuda" style="margin-top:5px">Tiene un valor puesto a mano.
+    <button class="sec mini" form="rst{{ f.clave|replace('.','') }}">Volver al valor por omisión</button>
+    {%- if f.valor_default and f.tipo != 'secreto' %} <code>{{ f.valor_default }}</code>{% endif %}</div>
+  {% endif %}
+</div>
+{% endfor %}
+</div>{% endfor %}
+<button>Guardar cambios</button>
+</form>
+
+{% for grupo, filas in grupos.items() %}{% for f in filas %}{% if f.valor is not none and f.editable %}
+<form method="post" action="/configuracion/restaurar/{{ f.clave }}" id="rst{{ f.clave|replace('.','') }}"></form>
+{% endif %}{% endfor %}{% endfor %}
+{% endblock %}

@@ -1,0 +1,73 @@
+{% extends "base.html" %}{% block titulo %}Imágenes{% endblock %}{% block cuerpo %}
+<h1>Imágenes recibidas</h1>
+<p class="sub">Toda foto que entra, venga del grupo de WhatsApp o cargada a mano.
+El archivo original nunca se modifica: es el respaldo de cualquier cifra que después aparezca en un reporte.</p>
+
+<div class="rejilla">
+<div class="dato"><div class="t">Total</div><div class="n">{{ resumen.total }}</div></div>
+<div class="dato wa"><div class="t">Sin identificar</div><div class="n">{{ resumen.sin_identificar }}</div></div>
+<div class="dato ok"><div class="t">Ligadas a un reporte</div><div class="n">{{ resumen.ligadas }}</div></div>
+<div class="dato"><div class="t">Descartadas</div><div class="n">{{ resumen.descartadas }}</div></div>
+</div>
+
+{% if not grupo %}
+<div class="aviso w">No hay grupo de WhatsApp configurado, así que el receptor no sabe de dónde tomar las fotos.
+<a href="/configuracion">Configurarlo</a>.</div>
+{% elif ultimo is none %}
+<div class="aviso w">El grupo está configurado (<b>{{ grupo }}</b>) pero Evolution todavía no ha mandado
+ningún aviso. Falta apuntar el webhook a <code>/webhook/evolution</code>.</div>
+{% elif horas and horas > limite %}
+<div class="aviso w">Hace <b>{{ '%.0f'|format(horas) }} horas</b> que no llega nada de Evolution
+(el límite configurado son {{ limite }}). Si el receptor está caído, las fotos de esas horas se pierden:
+WhatsApp cifra los medios y las ligas expiran.</div>
+{% else %}
+<div class="aviso b">Último aviso de Evolution: hace {{ '%.1f'|format(horas or 0) }} h.</div>
+{% endif %}
+
+{% if puede_cargar %}
+<h2>Cargar a mano</h2>
+<div class="tarjeta"><form method="post" action="/imagenes/cargar" enctype="multipart/form-data">
+  <div class="campo"><label>Fotos de reporte</label>
+    <input type="file" name="archivos" accept="image/*" multiple required></div>
+  <button>Subir</button>
+  <div class="ayuda" style="margin-top:8px">Respaldo para cuando el receptor estuvo caído o la foto llegó por otra vía.
+  Las repetidas se detectan solas por su huella.</div>
+</form></div>
+{% endif %}
+
+<h2>Últimas 200</h2>
+<div class="tabla"><table><thead><tr><th>Recibida</th><th>Origen</th><th>Remitente</th>
+<th class="n">Tamaño</th><th>Estado</th><th>Reporte</th><th></th></tr></thead><tbody>
+{% for f in filas %}<tr>
+<td class="ayuda">{{ f.recibida_en.strftime('%d/%m %H:%M') }}</td>
+<td>{% if f.origen=='webhook' %}<span class="eti ok">WhatsApp</span>
+    {% else %}<span class="eti gr">{{ f.origen }}</span>{% endif %}</td>
+<td class="ayuda">{{ f.remitente or f.recibida_por or '—' }}</td>
+<td class="n">{{ (f.bytes / 1024)|round|int }} KB</td>
+<td>{% if f.estado=='recibida' %}<span class="eti wa">sin identificar</span>
+    {% elif f.estado=='procesada' %}<span class="eti ok">procesada</span>
+    {% elif f.estado=='descartada' %}<span class="eti gr">descartada</span>
+    {% else %}<span class="eti wa">{{ f.estado }}</span>{% endif %}</td>
+<td>{% if f.reporte_id %}<a href="/validacion/{{ f.reporte_id }}"><code>{{ f.reporte_id }}</code></a>
+    {% else %}<span class="ayuda">—</span>{% endif %}</td>
+<td style="white-space:nowrap;text-align:right">
+  <a class="boton sec mini" href="/imagenes/{{ f.imagen_id }}/archivo" target="_blank">Ver</a>
+  {% if puede_cargar and f.estado != 'procesada' %}
+  <form method="post" action="/imagenes/{{ f.imagen_id }}/interpretar" style="display:inline">
+    <button class="sec mini">Interpretar</button></form>
+  <form method="post" action="/imagenes/{{ f.imagen_id }}/ilegible" style="display:inline">
+    <button class="sec mini">No se lee</button></form>
+  <form method="post" action="/imagenes/{{ f.imagen_id }}/descartar" style="display:inline">
+    <button class="sec mini">Descartar</button></form>{% endif %}
+</td></tr>{% endfor %}
+{% if not filas %}<tr><td colspan="7" class="ayuda">Todavía no ha llegado ninguna imagen.</td></tr>{% endif %}
+</tbody></table></div>
+
+<h2>Cómo conectar Evolution</h2>
+<div class="tarjeta"><p class="ayuda" style="margin:0">
+En el manager de Evolution, en la instancia configurada, apunta el webhook a:<br><br>
+<code>http://10.0.0.9:8070/webhook/evolution</code><br><br>
+Evento: <code>MESSAGES_UPSERT</code>. Si defines un token en Configuración, Evolution debe mandarlo
+en el encabezado <code>x-alze-token</code> o como <code>?token=</code>. Sin token, el receptor solo
+acepta avisos desde la red interna.</p></div>
+{% endblock %}

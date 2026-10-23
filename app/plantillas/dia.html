@@ -1,0 +1,102 @@
+{% extends "base.html" %}{% block titulo %}{{ dia }}{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/dia">Día a día</a> / {{ dia.strftime('%d/%m/%Y') }}</p>
+<h1>{{ dia|fecha_larga }}</h1>
+
+{% if resumen and resumen.cerrado %}
+<div class="aviso b"><b>Día cerrado</b> el {{ resumen.cerrado_en.strftime('%d/%m/%Y %H:%M') }} UTC
+por <b>{{ resumen.cerrado_por }}</b>. Los datos de este día ya no son provisionales.
+<a href="/reporte/dia/{{ dia }}">Ver el reporte</a>.</div>
+{% endif %}
+
+<div class="rejilla">
+<div class="dato"><div class="t">Fotos del día</div><div class="n">{{ resumen.fotos if resumen else 0 }}</div></div>
+<div class="dato {% if resumen and resumen.sin_leer %}wa{% endif %}"><div class="t">Sin interpretar</div>
+  <div class="n">{{ resumen.sin_leer if resumen else 0 }}</div></div>
+<div class="dato"><div class="t">Cotejados</div>
+  <div class="n">{{ resumen.cotejados if resumen else 0 }} <span class="ayuda">de {{ resumen.reportes if resumen else 0 }}</span></div></div>
+<div class="dato {% if resumen and resumen.celdas_en_duda %}wa{% endif %}"><div class="t">Celdas en duda</div>
+  <div class="n">{{ resumen.celdas_en_duda if resumen else 0 }}</div></div>
+</div>
+
+{% if siguiente and puede_cotejar %}
+<div class="tarjeta" style="border-color:var(--acento)">
+<h2 style="margin-top:0">Sigue por aquí</h2>
+<p class="ayuda">Falta cotejar <b>{{ resumen.reportes - resumen.cotejados }}</b> reporte(s).
+Se abre la foto junto a la tabla interpretada, y al pie salen las celdas que el modelo no pudo leer o
+en las que las dos lecturas no coincidieron.</p>
+<a class="boton" href="/validacion/{{ siguiente }}?dia={{ dia }}">Cotejar el siguiente</a>
+</div>
+{% endif %}
+
+<h2>Reportes del día</h2>
+<div class="tabla"><table><thead><tr><th>Unidad</th><th>Reporte</th><th class="n">Casetas</th>
+<th class="n">Errores</th><th class="n">Dudas</th><th>Cotejo</th><th>Firma</th><th></th>
+</tr></thead><tbody>
+{% for r in reportes %}<tr>
+<td><code>{{ r.unidad_id }}</code> <span class="ayuda">{{ r.unidad }}</span></td>
+<td><code>{{ r.reporte_id }}</code></td>
+<td class="n">{{ r.n_casetas_leidas or '—' }}</td>
+<td class="n">{% if r.errores %}<span class="eti er">{{ r.errores }}</span>{% else %}0{% endif %}</td>
+<td class="n">{% if r.dudas %}<span class="eti wa">{{ r.dudas }}</span>{% else %}0{% endif %}</td>
+<td>{% if r.cotejado_en %}<span class="eti ok">cotejado</span>
+    <span class="ayuda">{{ r.cotejado_por }}</span>
+    {% else %}<span class="eti wa">pendiente</span>{% endif %}</td>
+<td>{% if r.estado == 'validado' %}<span class="eti ok">firmado</span>
+    {% else %}<span class="eti gr">sin firmar</span>{% endif %}</td>
+<td style="white-space:nowrap;text-align:right">
+  <a class="boton sec mini" href="/validacion/{{ r.reporte_id }}?dia={{ dia }}">
+    {% if r.cotejado_en %}Revisar{% else %}Cotejar{% endif %}</a>
+  {% if r.imagen_id %}<a class="boton sec mini" href="/imagenes/{{ r.imagen_id }}/archivo" target="_blank">Foto</a>{% endif %}
+  {% if r.cotejado_en and r.estado != 'validado' and puede_cotejar %}
+  <form method="post" action="/dia/{{ dia }}/reabrir/{{ r.reporte_id }}" style="display:inline">
+    <button class="sec mini">Reabrir</button></form>{% endif %}
+</td></tr>{% endfor %}
+{% if not reportes %}<tr><td colspan="8" class="ayuda">Ninguna foto de este día se ha interpretado
+todavía.</td></tr>{% endif %}
+</tbody></table></div>
+
+{% if fotos_sin_leer %}
+<h2>Fotos que todavía no se interpretan</h2>
+<p class="ayuda" style="margin-top:-8px">Hasta que se lean no hay tabla que cotejar. Se leen en
+<a href="/interpretacion">Interpretación</a>, a mano o en su horario.</p>
+<div class="tabla"><table><thead><tr><th>Recibida</th><th>De</th><th>Estado</th><th>Nota</th><th></th>
+</tr></thead><tbody>
+{% for f in fotos_sin_leer %}<tr>
+<td class="ayuda">{{ f.recibida_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ f.remitente or '—' }}</td>
+<td>{% if f.estado=='ilegible' %}<span class="eti er">no se lee</span>
+    {% else %}<span class="eti wa">{{ f.estado }}</span>{% endif %}</td>
+<td class="ayuda">{{ (f.nota or '')[:80] }}</td>
+<td style="text-align:right"><a class="boton sec mini" href="/imagenes/{{ f.imagen_id }}/archivo" target="_blank">Ver</a></td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+
+{% if puede_firmar and reportes and not (resumen and resumen.cerrado) %}
+<h2>Cerrar el día</h2>
+<div class="tarjeta">
+{% if resumen.cotejados < resumen.reportes and exigir_cotejo %}
+<div class="aviso w">Faltan <b>{{ resumen.reportes - resumen.cotejados }}</b> reporte(s) por cotejar.
+Primero se compara cada foto contra su interpretación; el día se firma completo, no a medias.</div>
+{% else %}
+<p class="ayuda">Al cerrar, los <b>{{ resumen.reportes }}</b> reporte(s) del día quedan firmados y sus
+datos dejan de ser provisionales. Queda doble rastro: tu usuario, que es quien lo captura, y la persona
+que responde por el dato.</p>
+<form method="post" action="/dia/{{ dia }}/cerrar">
+  <div class="fila2">
+    <div class="campo"><label>¿Quién firma?</label>
+      <select name="persona_id">
+        <option value="">La persona ligada a mi usuario</option>
+        {% for p in personas %}<option value="{{ p.persona_id }}">{{ p.nombre }}
+          {%- if p.puesto %} · {{ p.puesto }}{% endif %}</option>{% endfor %}
+      </select>
+      <div class="ayuda">Quien opera el sistema no siempre es quien responde por el número.</div></div>
+    <div class="campo"><label>Observaciones</label>
+      <input name="nota" placeholder="opcional"></div>
+  </div>
+  <button>Cerrar el día y firmar</button>
+</form>
+{% endif %}
+</div>
+{% endif %}
+{% endblock %}

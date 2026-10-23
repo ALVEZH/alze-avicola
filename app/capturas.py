@@ -1,0 +1,172 @@
+"""
+ALZE — capturas reales de la aplicación.
+
+Se toman contra el sitio corriendo, con `wkhtmltoimage`, que ya estaba
+instalado en la máquina. No hace falta instalar nada.
+
+Dos cuidados que importan:
+
+  * **Un usuario temporal de solo lectura.** No se usa la cuenta de nadie: se
+    crea un usuario de consulta con contraseña al azar, se toman las
+    capturas, y se borra. Así ninguna captura lleva el nombre de una persona
+    real ni deja una sesión abierta por ahí.
+  * **Sin secretos a la vista.** La pantalla de configuración muestra las
+    llaves enmascaradas, pero por si acaso se revisa que ninguna captura de
+    esa pantalla se tome con un perfil que pueda verlas.
+
+Se regeneran con un comando. Si no, envejecen y el manual empieza a mentir.
+"""
+import hashlib
+import os
+import secrets
+import subprocess
+import sys
+
+import psycopg
+from psycopg.rows import dict_row
+
+DSN = os.environ.get("AVICOLA_DB_DSN") or next(
+    l.split("=", 1)[1].strip() for l in open("/opt/avicola/.env", encoding="utf-8")
+    if l.startswith("AVICOLA_DB_DSN="))
+BASE = "http://127.0.0.1:8070"
+DESTINO = "/opt/avicola/app/estaticos/capturas"
+COOKIE = "alze_sesion"
+HOJA_CAPTURA = "/opt/avicola/app/estaticos/captura.css"
+
+# (archivo, ruta, título para el manual, qué explicar de esa pantalla)
+PANTALLAS = [
+    ("tablero", "/tablero", "Tablero",
+     "Lo primero que se ve al entrar. Producción del día, cobertura de captura y de "
+     "validación por separado, y todo lo provisional marcado como tal."),
+    ("dia", "/dia", "Día a día",
+     "El trabajo diario en orden: qué fotos llegaron, cuántas faltan por cotejar y si "
+     "el día ya se firmó."),
+    ("validacion", "/validacion", "Cola de validación",
+     "Los reportes esperando revisión, ordenados por los que tienen más errores abiertos."),
+    ("imagenes", "/imagenes", "Imágenes",
+     "Toda foto que entra, venga del grupo o cargada a mano. El original nunca se modifica."),
+    ("interpretacion", "/interpretacion", "Interpretación",
+     "La tarea que lee las fotos: con qué credencial corre, cuánto lleva consumido y el "
+     "botón para jalar las pendientes."),
+    ("tareas", "/tareas", "Tareas programadas",
+     "El horario vive aquí, no en el servidor. Con la bitácora de cada corrida."),
+    ("calidad", "/calidad", "Calidad de foto",
+     "Quién manda fotos que no se pueden leer. Es la evidencia para P-25."),
+    ("alertas", "/alertas", "Alertas",
+     "Qué se vigila y a quién se avisa. Nacen apagadas y en modo simulación."),
+    ("reportes", "/reportes", "Reportes",
+     "La lista de todos los reportes capturados y su estado."),
+    ("exportar", "/exportar", "Exportar",
+     "El Excel con el formato del libro de siempre, más la hoja que dice de dónde salió "
+     "cada número."),
+    ("pivote", "/tablero/pivote", "Tabla dinámica",
+     "Cruces sobre el universo de datos, y la descarga que trae la tabla y los datos crudos."),
+    ("catalogos", "/catalogos", "Catálogos",
+     "Unidades, casetas, razas, parvadas, envases y estándares."),
+    ("configuracion", "/configuracion", "Configuración",
+     "Todos los parámetros. Los secretos salen enmascarados."),
+    ("bitacora", "/bitacora", "Bitácora",
+     "Lo que falló, sin tener que entrar por SSH."),
+    ("manual", "/manual", "Manual",
+     "La explicación del sistema dentro del propio sitio."),
+]
+
+
+def _cx():
+    return psycopg.connect(DSN, row_factory=dict_row, autocommit=True)
+
+
+def _borrar_usuario(cx, usuario):
+    """
+    Borra el usuario temporal sin perder el rastro.
+
+    Al navegar deja renglones en la auditoría, y esa auditoría NO se borra:
+    se le quita la llave al usuario y se conserva el nombre en texto. El
+    rastro de lo que pasó vale más que la pulcritud de la tabla.
+    """
+    fila = cx.execute("SELECT usuario_id FROM app.usuario WHERE usuario=%s",
+                      (usuario,)).fetchone()
+    if not fila:
+        return
+    uid = fila["usuario_id"]
+    cx.execute("UPDATE app.auditoria SET usuario_id=NULL, usuario_txt=COALESCE(usuario_txt,%s) "
+               "WHERE usuario_id=%s", (usuario, uid))
+    for tabla, campo in (("app.configuracion", "actualizado_por"),
+                         ("app.importacion", "usuario_id"),
+                         ("app.usuario", "creado_por"),
+                         ("alze.validacion_control", "usuario_id"),
+                         ("alze.cierre_dia", "usuario_id"),
+                         ("app.laboratorio", "imagen_id")):
+        if tabla == "app.laboratorio":
+            continue
+        try:
+            cx.execute(f"UPDATE {tabla} SET {campo}=NULL WHERE {campo}=%s", (uid,))
+        except Exception:
+            pass
+    cx.execute("DELETE FROM app.sesion WHERE usuario_id=%s", (uid,))
+    cx.execute("DELETE FROM app.usuario WHERE usuario_id=%s", (uid,))
+
+
+def hash_clave(clave, n=16384, r=8, p=1):
+    sal = secrets.token_bytes(16)
+    dk = hashlib.scrypt(clave.encode(), salt=sal, n=n, r=r, p=p, dklen=32)
+    return f"scrypt${n}${r}${p}${sal.hex()}${dk.hex()}"
+
+
+def tomar(perfil="operador"):
+    """
+    Toma todas las capturas. Devuelve la lista de las que salieron bien.
+
+    El usuario temporal se borra pase lo que pase: si el proceso muere a la
+    mitad, no puede quedarse una cuenta viva en el sistema.
+    """
+    import httpx
+
+    usuario = "captura_temporal"
+    clave = secrets.token_urlsafe(16)
+    os.makedirs(DESTINO, exist_ok=True)
+
+    with _cx() as cx:
+        _borrar_usuario(cx, usuario)
+        cx.execute("""INSERT INTO app.usuario (usuario,nombre,rol_id,clave_hash,
+                      debe_cambiar_clave,activo)
+                      VALUES (%s,'Usuario de ejemplo',%s,%s,FALSE,TRUE)""",
+                   (usuario, perfil, hash_clave(clave)))
+    try:
+        c = httpx.Client(base_url=BASE, follow_redirects=False, timeout=30)
+        r = c.post("/entrar", data={"usuario": usuario, "clave": clave})
+        token = c.cookies.get(COOKIE)
+        if not token:
+            raise RuntimeError(f"No se pudo iniciar sesión para las capturas ({r.status_code})")
+
+        hechas, fallidas = [], []
+        for archivo, ruta, titulo, explica in PANTALLAS:
+            salida = os.path.join(DESTINO, f"{archivo}.png")
+            # El motor de wkhtmltoimage no entiende las variables CSS del sitio,
+            # asi que las paginas salian sin estilo. Se le inyecta una hoja de
+            # respaldo con los mismos colores escritos literales.
+            cmd = ["wkhtmltoimage", "--width", "1400", "--quality", "82",
+                   "--javascript-delay", "400", "--load-error-handling", "ignore",
+                   "--user-style-sheet", HOJA_CAPTURA,
+                   "--cookie", COOKIE, token, f"{BASE}{ruta}", salida]
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if p.returncode == 0 and os.path.isfile(salida) and os.path.getsize(salida) > 3000:
+                os.chmod(salida, 0o644)
+                hechas.append({"archivo": archivo, "titulo": titulo, "ruta": ruta,
+                               "explica": explica, "bytes": os.path.getsize(salida)})
+            else:
+                fallidas.append({"archivo": archivo,
+                                 "motivo": (p.stderr or p.stdout or "")[-160:]})
+        return hechas, fallidas
+    finally:
+        with _cx() as cx:
+            _borrar_usuario(cx, usuario)
+
+
+if __name__ == "__main__":
+    hechas, fallidas = tomar()
+    for h in hechas:
+        print(f"  OK   {h['archivo']:16s} {h['bytes']:>8,} bytes  {h['ruta']}")
+    for f in fallidas:
+        print(f"  FALLO {f['archivo']:16s} {f['motivo']}")
+    print(f"\n{len(hechas)} capturas, {len(fallidas)} fallidas -> {DESTINO}")

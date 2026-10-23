@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block titulo %}Validación{% endblock %}{% block cuerpo %}
+<h1>Cola de validación</h1>
+<p class="sub">Ordenada por errores abiertos: primero lo que más riesgo tiene.
+Ningún dato es real hasta que se firma aquí.</p>
+<div class="tabla"><table><thead><tr><th>Reporte</th><th>Unidad</th><th>Fecha</th>
+<th class="n">Errores</th><th class="n">Avisos</th><th class="n">Días</th><th>Estado</th><th></th></tr></thead><tbody>
+{% for f in filas %}<tr>
+<td><code>{{ f.reporte_id }}</code></td><td>{{ f.unidad }}</td>
+<td>{{ f.fecha.strftime('%d/%m/%Y') }}</td>
+<td class="n">{% if f.errores %}<span class="eti er">{{ f.errores }}</span>{% else %}0{% endif %}</td>
+<td class="n">{% if f.avisos %}<span class="eti wa">{{ f.avisos }}</span>{% else %}0{% endif %}</td>
+<td class="n">{{ f.dias }}</td>
+<td>{% if f.estado=='validado' %}<span class="eti ok">validado</span>
+{% elif f.estado=='devuelto' %}<span class="eti er">devuelto</span>
+{% else %}<span class="eti wa">{{ f.estado|replace('_',' ') }}</span>{% endif %}</td>
+<td style="text-align:right"><a class="boton sec mini" href="/validacion/{{ f.reporte_id }}">Abrir</a></td>
+</tr>{% endfor %}
+{% if not filas %}<tr><td colspan="8" class="ayuda">No hay reportes en cola.</td></tr>{% endif %}
+</tbody></table></div>{% endblock %}

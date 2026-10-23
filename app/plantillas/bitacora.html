@@ -1,0 +1,59 @@
+{% extends "base.html" %}{% block titulo %}Bitácora{% endblock %}{% block cuerpo %}
+<h1>Bitácora del sistema</h1>
+<p class="sub">Lo que falló, visto desde aquí. Existe para no tener que entrar por SSH a leer
+el registro del servidor: si algo se rompe mientras pruebas, aparece en esta pantalla.</p>
+
+<div class="rejilla">
+<div class="dato {% if resumen.errores_hoy %}er{% endif %}"><div class="t">Errores (24 h)</div>
+  <div class="n">{{ resumen.errores_hoy }}</div></div>
+<div class="dato {% if resumen.avisos_hoy %}wa{% endif %}"><div class="t">Avisos (24 h)</div>
+  <div class="n">{{ resumen.avisos_hoy }}</div></div>
+<div class="dato"><div class="t">Entradas guardadas</div><div class="n">{{ resumen.total }}</div></div>
+<div class="dato"><div class="t">Última</div>
+  <div class="n" style="font-size:17px">{% if resumen.ultimo %}{{ resumen.ultimo.strftime('%d/%m %H:%M') }}
+    {% else %}&mdash;{% endif %}</div></div>
+</div>
+
+<h2>Servicios</h2>
+<div class="tabla"><table><tbody>
+{% for s in servicios %}<tr>
+<th style="width:220px"><code>{{ s.nombre }}</code></th>
+<td>{% if s.estado == 'active' %}<span class="eti ok">activo</span>
+    {% else %}<span class="eti er">{{ s.estado }}</span>{% endif %}
+    {% if s.nombre == 'odoo19' %}<span class="ayuda"> — vecino en la misma máquina; si este se
+    cae, no es culpa de la captura pero hay que saberlo</span>{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+
+<h2>Entradas</h2>
+<p style="margin:-8px 0 14px;display:flex;gap:8px;flex-wrap:wrap">
+  <a class="boton sec mini" href="/bitacora">Todas</a>
+  <a class="boton sec mini" href="/bitacora?nivel=error">Solo errores</a>
+  <a class="boton sec mini" href="/bitacora?nivel=aviso">Solo avisos</a>
+  {% if puede_limpiar %}
+  <form method="post" action="/bitacora/prueba" style="display:inline">
+    <button class="sec mini">Escribir una de prueba</button></form>
+  <form method="post" action="/bitacora/limpiar" style="display:inline">
+    <button class="sec mini">Borrar las de más de {{ dias }} días</button></form>
+  {% endif %}
+</p>
+<div class="tabla"><table><thead><tr><th>Momento</th><th>Nivel</th><th>Origen</th>
+<th>Qué pasó</th><th>Dónde</th><th>Quién</th></tr></thead><tbody>
+{% for f in filas %}<tr>
+<td class="ayuda" style="white-space:nowrap">{{ f.momento.strftime('%d/%m %H:%M:%S') }}</td>
+<td>{% if f.nivel=='error' %}<span class="eti er">error</span>
+    {% elif f.nivel=='aviso' %}<span class="eti wa">aviso</span>
+    {% else %}<span class="eti gr">info</span>{% endif %}</td>
+<td class="ayuda"><code>{{ f.origen }}</code></td>
+<td>{{ f.mensaje }}
+  {% if f.detalle %}<details><summary class="ayuda">ver el detalle técnico</summary>
+  <pre style="font-size:11px;overflow-x:auto;margin:6px 0 0">{{ f.detalle }}</pre></details>{% endif %}</td>
+<td class="ayuda">{{ f.ruta or '—' }}</td>
+<td class="ayuda">{{ f.usuario_txt or '—' }}</td>
+</tr>{% endfor %}
+{% if not filas %}<tr><td colspan="6" class="ayuda">Nada anotado. Es la mejor noticia
+posible.</td></tr>{% endif %}
+</tbody></table></div>
+<p class="ayuda">Las entradas de más de {{ dias }} días se borran. Guardar todo para siempre no
+ayuda a nadie y llena el disco; el plazo se cambia en Configuración.</p>
+{% endblock %}

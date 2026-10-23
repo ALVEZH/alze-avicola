@@ -1,0 +1,70 @@
+{% extends "base.html" %}{% block titulo %}Tabla dinámica{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/tablero">Tablero</a> / Tabla dinámica</p>
+<h1>Tabla dinámica</h1>
+
+{% if sin_datos %}
+<p class="sub">Todavía no hay datos que cruzar.</p>
+{% else %}
+<p class="sub">Elige qué va en las filas, qué va en las columnas y qué se mide. El archivo que se
+descarga trae <b>la tabla ya calculada y además el universo completo de datos</b>, para que puedas
+armar tus propias dinámicas en Excel sin volver a pedirle nada al sistema.</p>
+
+<div class="tarjeta"><form method="get" action="/tablero/pivote">
+  <div class="fila2">
+    <div class="campo"><label>Filas</label><select name="fila">
+      {% for k, v in dimensiones.items() %}<option value="{{ k }}" {% if k==fila %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}
+    </select></div>
+    <div class="campo"><label>Columnas</label><select name="columna">
+      <option value="">(ninguna)</option>
+      {% for k, v in dimensiones.items() %}<option value="{{ k }}" {% if k==columna %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}
+    </select></div>
+    <div class="campo"><label>Medida</label><select name="medida">
+      {% for k, v in medidas.items() %}<option value="{{ k }}" {% if k==medida %}selected{% endif %}>{{ v[0] }}{% if v[1]=='promedio' %} (promedio){% endif %}</option>{% endfor %}
+    </select></div>
+    <div class="campo"><label>Desde</label><input type="date" name="desde" value="{{ desde }}"></div>
+    <div class="campo"><label>Hasta</label><input type="date" name="hasta" value="{{ hasta }}"></div>
+    <div class="campo"><label>¿Qué datos?</label><select name="solo_firmados">
+      <option value="" {% if not solo_firmados %}selected{% endif %}>Todos, incluidos los provisionales</option>
+      <option value="si" {% if solo_firmados %}selected{% endif %}>Solo los firmados</option>
+    </select></div>
+  </div>
+  <button>Calcular</button>
+</form></div>
+
+{% if sin_firmar and not solo_firmados %}
+<div class="aviso w"><b>{{ sin_firmar }} de {{ universo }}</b> renglones del universo no están
+firmados. La tabla los está incluyendo: para verla solo con datos reales, cambia «¿Qué datos?».</div>
+{% endif %}
+
+<h2>{{ medidas[medida][0] }}{% if medidas[medida][1]=='promedio' %} <span class="ayuda">(promedio)</span>{% endif %}</h2>
+<div class="tabla"><table><thead><tr>
+<th>{{ dimensiones[fila][0] }}</th>
+{% for e in encabezados %}<th class="n">{{ e }}</th>{% endfor %}
+<th class="n">TOTAL</th></tr></thead><tbody>
+{% for r in renglones %}<tr>
+<td><b>{{ r.clave }}</b></td>
+{% for c in r.celdas %}<td class="n">{% if c is none %}<span class="ayuda">&mdash;</span>
+  {% else %}{{ '{:,}'.format(c) }}{% endif %}</td>{% endfor %}
+<td class="n"><b>{% if r.total is none %}&mdash;{% else %}{{ '{:,}'.format(r.total) }}{% endif %}</b></td>
+</tr>{% endfor %}
+<tr style="font-weight:600;border-top:2px solid var(--linea)">
+<td>TOTAL</td>
+{% for t in totales %}<td class="n">{% if t is none %}&mdash;{% else %}{{ '{:,}'.format(t) }}{% endif %}</td>{% endfor %}
+<td class="n">{% if gran is none %}&mdash;{% else %}{{ '{:,}'.format(gran) }}{% endif %}</td></tr>
+{% if not renglones %}<tr><td colspan="20" class="ayuda">Ese cruce no devolvió nada en el periodo elegido.</td></tr>{% endif %}
+</tbody></table></div>
+
+<p class="ayuda">Una celda vacía significa que <b>no hubo dato</b>, no que valga cero. El cero se
+promedia y el hueco no.</p>
+
+<h2>Descargar</h2>
+<div class="tarjeta">
+<a class="boton" href="/tablero/pivote.xlsx?fila={{ fila }}&columna={{ columna }}&medida={{ medida }}&desde={{ desde }}&hasta={{ hasta }}&solo_firmados={{ 'si' if solo_firmados else '' }}">Descargar en Excel</a>
+<div class="ayuda" style="margin-top:10px">El archivo trae tres hojas:
+<b>«Tabla dinámica»</b> con este mismo cruce ya calculado, <b>«Datos»</b> con el universo plano
+({{ universo }} renglones, uno por parvada y día, con filtros puestos) y <b>«Cómo se armó»</b> con lo
+que hay que saber para no malinterpretarlo. Las dos primeras se necesitan mutuamente: sin el universo
+no puedes cambiar de pregunta, y sin la dinámica tendrías que rehacer el cálculo.</div>
+</div>
+{% endif %}
+{% endblock %}

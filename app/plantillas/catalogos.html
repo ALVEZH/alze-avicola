@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block titulo %}Catálogos{% endblock %}{% block cuerpo %}
+<h1>Catálogos</h1><p class="sub">Los datos maestros del sistema. Varios pendientes del proyecto se cierran capturando aquí.</p>
+<div class="tabla"><table><thead><tr><th>Catálogo</th><th>Descripción</th><th class="n">Registros</th><th>Estado</th><th></th></tr></thead><tbody>
+{% for c in catalogos %}<tr><td><a href="/catalogos/{{ c.clave }}"><b>{{ c.nombre }}</b></a><div class="ayuda"><code>{{ c.tabla }}</code></div></td>
+<td class="ayuda">{{ c.desc }}</td><td class="n">{{ c.filas }}</td>
+<td>{% if c.filas %}<span class="eti ok">cargado</span>{% else %}<span class="eti er">vacío</span>{% endif %}</td>
+<td style="text-align:right"><a class="boton sec mini" href="/catalogos/{{ c.clave }}">Abrir</a></td>
+</tr>{% endfor %}</tbody></table></div>
+{% endblock %}

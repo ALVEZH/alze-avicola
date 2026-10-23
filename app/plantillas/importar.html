@@ -1,0 +1,80 @@
+{% extends "base.html" %}{% block titulo %}Importar{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/catalogos">Catalogos</a> / <a href="/catalogos/{{ clave }}">{{ c.titulo }}</a> / Importar</p>
+<h1>Importar {{ c.titulo|lower }}</h1>
+<p class="sub">Toda importacion se simula primero. La simulacion ejecuta los cambios de verdad
+dentro de una transaccion y despues los deshace: lo que dice que va a pasar es exactamente lo que pasa.</p>
+
+{% if error %}<div class="aviso w">{{ error }}</div>{% endif %}
+
+{% if resumen %}
+  {% if resumen.aplicado %}
+    <div class="aviso b"><b>Cambios aplicados.</b>
+      {{ resumen.insertadas }} insertado(s), {{ resumen.actualizadas }} actualizado(s),
+      {{ resumen.sin_cambio }} sin cambio.</div>
+  {% elif resumen.rechazadas and modo == 'aplicar' %}
+    <div class="aviso w"><b>No se aplico nada.</b> Hay {{ resumen.rechazadas }} renglon(es) con problema.
+      Un archivo con errores no se aplica a medias: corrige y vuelve a subirlo.</div>
+  {% else %}
+    <div class="aviso i"><b>Simulacion.</b> Todavia no se ha escrito nada en la base.</div>
+  {% endif %}
+
+  <div class="rejilla">
+    <div class="dato"><div class="t">Leidas</div><div class="n">{{ resumen.leidas }}</div></div>
+    <div class="dato ok"><div class="t">Insertaria</div><div class="n">{{ resumen.insertadas }}</div></div>
+    <div class="dato ok"><div class="t">Actualizaria</div><div class="n">{{ resumen.actualizadas }}</div></div>
+    <div class="dato"><div class="t">Sin cambio</div><div class="n">{{ resumen.sin_cambio }}</div></div>
+    <div class="dato {% if resumen.rechazadas %}wa{% endif %}"><div class="t">Rechazadas</div><div class="n">{{ resumen.rechazadas }}</div></div>
+  </div>
+
+  {% if resumen.ignoradas %}<div class="aviso w">Columnas del archivo que no existen en el catalogo
+    y se ignoraron: {% for x in resumen.ignoradas %}<code>{{ x }}</code> {% endfor %}</div>{% endif %}
+
+  {% if not resumen.aplicado and resumen.rechazadas == 0 and modo == 'simulacion' %}
+  <form method="post" style="margin-bottom:20px">
+    <input type="hidden" name="modo" value="aplicar">
+    <input type="hidden" name="importacion_id" value="{{ importacion_id }}">
+    <button>Aplicar estos cambios</button>
+    <span class="ayuda" style="margin-left:10px">Archivo: <code>{{ archivo }}</code></span>
+  </form>
+  {% endif %}
+
+  {% if detalle %}
+  <h2>Detalle por renglon</h2>
+  <div class="tabla"><table><thead><tr><th class="n">Renglon</th><th>Llave</th><th>Accion</th><th>Nota</th></tr></thead><tbody>
+  {% for x in detalle[:200] %}<tr>
+    <td class="n">{{ x.fila }}</td><td><code>{{ x.llave }}</code></td>
+    <td>{% if x.accion=='rechaza' %}<span class="eti er">rechaza</span>
+        {% elif x.accion=='inserta' %}<span class="eti ok">inserta</span>
+        {% else %}<span class="eti wa">actualiza</span>{% endif %}</td>
+    <td class="ayuda">{{ x.nota }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if detalle|length > 200 %}<p class="ayuda">Se muestran los primeros 200 de {{ detalle|length }}.</p>{% endif %}
+  {% endif %}
+{% endif %}
+
+<h2>Subir archivo</h2>
+<div class="tarjeta"><form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="modo" value="simulacion">
+  <div class="campo"><label>Archivo CSV o Excel</label>
+    <input type="file" name="archivo" accept=".csv,.xlsx,.txt" required></div>
+  <button>Simular</button>
+  <div class="ayuda" style="margin-top:10px">
+    La primera fila debe traer los nombres de columna. Se reconocen:
+    {% for col in columnas %}<code>{{ col }}</code> {% endfor %}<br>
+    Las llaves son: {% for k in c.pk %}<code>{{ k }}</code> {% endfor %}
+    &mdash; si ya existen, el renglon se actualiza; si no, se inserta.
+  </div>
+</form></div>
+
+{% if previas %}
+<h2>Importaciones anteriores</h2>
+<div class="tabla"><table><thead><tr><th>Momento</th><th>Archivo</th><th>Modo</th>
+<th class="n">Leidas</th><th class="n">Ins</th><th class="n">Act</th><th class="n">Rech</th><th>Usuario</th></tr></thead><tbody>
+{% for p in previas %}<tr>
+<td class="ayuda">{{ p.momento.strftime('%d/%m %H:%M') }}</td><td class="ayuda">{{ p.archivo }}</td>
+<td>{% if p.modo=='aplicar' %}<span class="eti ok">aplicado</span>{% else %}<span class="eti gr">simulacion</span>{% endif %}</td>
+<td class="n">{{ p.filas_leidas }}</td><td class="n">{{ p.filas_insertadas }}</td>
+<td class="n">{{ p.filas_actualizadas }}</td><td class="n">{{ p.filas_rechazadas }}</td>
+<td class="ayuda">{{ p.usuario or '-' }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% endblock %}

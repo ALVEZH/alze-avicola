@@ -1,0 +1,11 @@
+tipo_envase,nombre,rinde_cajas,notas
+caja_tipo_a,Caja Tipo A,1,Se consume en paralelo con sep_tipo_a
+sep_tipo_a,Separador Tipo A,1,Consumo espejo de caja_tipo_a
+caja_tipo_b,Caja Tipo B,1,Se consume en paralelo con sep_tipo_b
+sep_tipo_b,Separador Tipo B,1,Consumo espejo de caja_tipo_b
+cono_linea,Cono Linea,10,1 paquete rinde 10 cajas
+cono_desinfectado,Cono Desinfectado,10,
+cono_dy,Cono DY,,Se registra en fracciones
+cinta_negra,Cinta Negra,85,1 cinta rinde 85 cajas
+cinta_fragil,Cinta Fragil,85,Se registra en fracciones
+tarima,Tarima,,Unidad de estiba

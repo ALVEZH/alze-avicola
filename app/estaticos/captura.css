@@ -1,0 +1,67 @@
+/* Hoja de respaldo SOLO para las capturas.
+   El motor de wkhtmltoimage es viejo y no entiende las variables CSS del
+   sitio, asi que las paginas salian sin estilo. Aqui van los mismos colores
+   del tema claro, pero escritos literales. No la ve ningun usuario. */
+body{background:#F1F4F7;color:#141E29;font-family:"Segoe UI",Arial,sans-serif;
+  font-size:15px;line-height:1.55;margin:0}
+a{color:#B01B57;text-decoration:none}
+.barra{background:#fff;border-bottom:1px solid #D6DEE6}
+.barra .caja{max-width:1180px;margin:0 auto;padding:10px 20px}
+.marca{font-weight:650;color:#141E29;margin-right:16px}
+.marca span{color:#B01B57}
+.barra nav a{padding:7px 12px;color:#56646F;font-size:14px}
+.barra nav a.on{background:#F7E4EC;color:#B01B57;font-weight:600;border-radius:5px}
+.yo{font-size:13px;color:#8996A2}
+.yo b{color:#141E29}
+.contenido{max-width:1180px;margin:0 auto;padding:26px 20px 70px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:17px;margin:26px 0 10px}
+h3{font-size:15px}
+.sub{color:#56646F;margin:0 0 22px;font-size:14.5px}
+.ayuda{color:#8996A2;font-size:13px}
+.tarjeta{background:#fff;border:1px solid #D6DEE6;border-radius:7px;padding:18px 20px;
+  margin-bottom:16px}
+.dato{background:#fff;border:1px solid #D6DEE6;border-top:3px solid #B01B57;
+  border-radius:6px;padding:14px 16px;margin:0 8px 12px 0;display:inline-block;
+  min-width:170px;vertical-align:top}
+.dato .t{color:#8996A2;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.dato .n{font-size:27px;font-weight:650}
+.dato.ok{border-top-color:#2A7355}
+.dato.wa{border-top-color:#9A7100}
+.dato.er{border-top-color:#A32B25}
+.grupo{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#8996A2;
+  font-weight:700;margin:22px 0 8px}
+.tabla{background:#fff;border:1px solid #D6DEE6;border-radius:7px;overflow:hidden;
+  margin-bottom:16px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{background:#E9EEF3;color:#56646F;font-size:11.5px;text-transform:uppercase;
+  letter-spacing:.06em;text-align:left;padding:9px 12px;border-bottom:1px solid #D6DEE6}
+td{padding:9px 12px;border-bottom:1px solid #E4EAEF}
+td.n,th.n{text-align:right}
+.eti{display:inline-block;font-size:11.5px;font-weight:650;padding:2px 8px;
+  border-radius:99px}
+.eti.ok{background:#E1F0E9;color:#2A7355}
+.eti.wa{background:#F8EFD3;color:#9A7100}
+.eti.er{background:#FDECEA;color:#A32B25}
+.eti.gr{background:#E9EEF3;color:#56646F}
+.aviso{border-radius:6px;padding:13px 16px;margin-bottom:16px;font-size:14px;
+  border-left:4px solid #B01B57;background:#F7E4EC}
+.aviso.w{border-left-color:#9A7100;background:#F8EFD3}
+.aviso.b{border-left-color:#2A7355;background:#E1F0E9}
+button,.boton{background:#B01B57;color:#fff;border:0;border-radius:6px;
+  padding:9px 16px;font-size:14px;font-weight:600}
+button.sec,.boton.sec{background:#fff;color:#141E29;border:1px solid #D6DEE6}
+.mini{padding:4px 10px;font-size:12.5px}
+input,select{border:1px solid #D6DEE6;border-radius:6px;padding:8px 10px;
+  font-size:14px;background:#fff;color:#141E29}
+label{font-size:13px;color:#56646F;font-weight:600;display:block;margin-bottom:4px}
+.campo{margin-bottom:12px;display:inline-block;min-width:240px;
+  vertical-align:top;margin-right:14px}
+code{font-family:Consolas,monospace;font-size:.88em;background:#F7E4EC;color:#B01B57;
+  padding:1px 5px;border-radius:4px}
+pre{background:#E9EEF3;padding:10px;border-radius:6px;font-size:12px}
+
+/* El texto de los botones salia invisible: el sitio les pone el color con una
+   variable que este motor no entiende, y la hereda en blanco sobre blanco. */
+button,.boton{color:#fff !important}
+button.sec,.boton.sec,a.boton.sec{color:#141E29 !important;background:#fff !important}

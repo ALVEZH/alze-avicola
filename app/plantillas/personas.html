@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block titulo %}Personas{% endblock %}{% block cuerpo %}
+<h1>Personas</h1>
+<p class="sub">Quienes firman el papel: encargados, supervisores y choferes. <b>No necesitan cuenta</b> para aparecer aquí — una persona puede existir sin ser usuario del sistema.</p>
+<div class="tabla"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Unidad</th><th>Teléfono</th>
+<th>Usuario</th><th>Estado</th>{% if puede_admin %}<th></th>{% endif %}</tr></thead><tbody>
+{% for p in personas %}<tr><td><b>{{ p.nombre }}</b>{% if p.notas %}<div class="ayuda">{{ p.notas }}</div>{% endif %}</td>
+<td>{{ p.tipo|replace('_',' ')|capitalize }}</td><td>{{ p.unidad_id or '—' }}</td><td>{{ p.telefono or '—' }}</td>
+<td>{% if p.usuario %}<code>{{ p.usuario }}</code>{% else %}<span class="ayuda">sin cuenta</span>{% endif %}</td>
+<td>{% if p.activa %}<span class="eti ok">activa</span>{% else %}<span class="eti gr">inactiva</span>{% endif %}</td>
+{% if puede_admin %}<td><form method="post" style="margin:0"><input type="hidden" name="accion" value="estado">
+<input type="hidden" name="persona_id" value="{{ p.persona_id }}">
+<input type="hidden" name="activa" value="{{ 'false' if p.activa else 'true' }}">
+<button class="sec mini">{{ 'Desactivar' if p.activa else 'Activar' }}</button></form></td>{% endif %}
+</tr>{% endfor %}</tbody></table></div>
+{% if puede_admin %}<h2>Nueva persona</h2><div class="tarjeta"><form method="post">
+<input type="hidden" name="accion" value="crear">
+<div class="fila2"><div class="campo"><label>Nombre completo</label><input name="nombre" required></div>
+<div class="campo"><label>Tipo</label><select name="tipo">
+<option value="encargado">Encargado</option><option value="supervisor">Supervisor</option>
+<option value="chofer">Chofer</option><option value="control_produccion">Control de Producción</option>
+<option value="direccion">Dirección</option><option value="otro">Otro</option></select></div></div>
+<div class="fila2"><div class="campo"><label>Unidad</label><select name="unidad_id"><option value="">Ninguna</option>
+{% for un in unidades %}<option value="{{ un.unidad_id }}">{{ un.unidad_id }} — {{ un.nombre }}</option>{% endfor %}</select></div>
+<div class="campo"><label>Teléfono</label><input name="telefono"></div></div>
+<div class="campo"><label>Notas</label><input name="notas"></div>
+<button>Registrar persona</button></form></div>{% endif %}{% endblock %}
