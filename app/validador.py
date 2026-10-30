@@ -379,9 +379,12 @@ def validar(reportes=None):
                 except Exception as exc:
                     m.anota(codigo, "error", "motor",
                             f"La regla falló al ejecutarse: {str(exc)[:120]}")
-            # V12 lo levanta el normalizador; aqui solo se conserva
+            # V12 lo levanta el normalizador y R5 la doble lectura; aqui solo se
+            # conservan. Borrar R5 aqui escondia las celdas en duda en cuanto la
+            # lectura se normalizaba (pasó con la hoja 26-10-18-S09: 19 marcas, 0 en pantalla).
             cx.execute("""DELETE FROM alze.validacion
-                          WHERE reporte_id=%s AND NOT resuelta AND regla <> 'V12'""", (rep,))
+                          WHERE reporte_id=%s AND NOT resuelta
+                            AND regla NOT IN ('V12','R5')""", (rep,))
             for r in m.resultados:
                 cx.execute("""INSERT INTO alze.validacion
                     (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado)
