@@ -74,20 +74,29 @@ class ClienteFalso:
     segunda lectura para poder probar que la comparación la detecta.
     """
 
-    def __init__(self, variar=None, falla=None, veces_falla=0):
+    def __init__(self, variar=None, falla=None, veces_falla=0, revision=None, cabezas=None):
         self.llamadas = []
+        self.imagenes = []
         self.variar = variar or {}
         self.falla = falla
         self.veces_falla = veces_falla
+        # Lo que contesta la revisión previa y, si se da, cada lectura del
+        # encabezado en orden (para probar que dos encabezados distintos se detienen).
+        self.revision = revision or {"es_reporte": True, "arriba": "arriba",
+                                     "que_es": "hoja de reporte"}
+        self.cabezas = list(cabezas or [])
 
     def leer(self, imagen, instruccion, esquema):
         self.llamadas.append(instruccion)
+        self.imagenes.append(imagen)
         if self.falla and self.veces_falla > 0:
             self.veces_falla -= 1
             raise RuntimeError(self.falla)
         uso = {"entrada": 1500, "salida": 300}
+        if instruccion == interprete.INSTRUCCION_REVISION:
+            return dict(self.revision), uso
         if "encabezado" in instruccion:
-            return dict(CABEZA), uso
+            return dict(self.cabezas.pop(0) if self.cabezas else CABEZA), uso
         bloque = next(b for b, marca in (
             ("produccion", "PRODUCCIÓN"), ("existencia", "EXISTENCIA"),
             ("alimento", "ALIMENTO"), ("envases", "ENVASE")) if marca in instruccion)
@@ -99,14 +108,14 @@ class ClienteFalso:
         return {"filas": filas}, uso
 
 
-def imagen_de_prueba(datos):
+def imagen_de_prueba(datos, nombre="reporte.jpg"):
     """Sube una foto y devuelve su imagen_id, ya limpia de corridas previas."""
     import hashlib
     huella = hashlib.sha256(datos).hexdigest()
     limpiar_todo(huella)
     c, _ = entrar("pr_oper")
     r = c.post("/imagenes/cargar",
-               files={"archivos": ("reporte.jpg", io.BytesIO(datos), "image/jpeg")},
+               files={"archivos": (nombre, io.BytesIO(datos), "image/jpeg")},
                follow_redirects=False)
     assert r.status_code == 303, r.text
     with db() as cx:
@@ -234,7 +243,7 @@ def test_lectura_sencilla_produce_los_cuatro_bloques():
         assert r["ok"] is True
         assert set(r["bloques"]) == {"produccion", "existencia", "alimento", "envases"}
         assert r["encabezado"]["seccion"] == SECCION
-        assert len(cliente.llamadas) == 5, "Encabezado + 4 bloques, uno por llamada"
+        assert len(cliente.llamadas) == 6, "Revisión + encabezado + 4 bloques, uno por llamada"
         assert r["uso"]["entrada"] > 0 and r["costo_usd"] > 0
         assert r["segundos"] >= 0
     finally:
@@ -246,7 +255,7 @@ def test_la_doble_lectura_pregunta_dos_veces_cada_bloque():
     try:
         cliente = ClienteFalso()
         r = interprete.interpretar(iid, cliente=cliente, doble=True)
-        assert len(cliente.llamadas) == 9, "Encabezado + 4 bloques leídos dos veces"
+        assert len(cliente.llamadas) == 11, "Revisión + encabezado y 4 bloques leídos dos veces"
         assert r["lecturas"] == 2
         assert r["discrepancias"] == [], "Dos lecturas idénticas no producen discrepancias"
     finally:
@@ -337,7 +346,7 @@ def test_guardar_deja_la_bitacora_de_costo_y_tiempo():
                                      segundos,discrepancias,modelo
                               FROM alze.interpretacion WHERE imagen_id=%s""", (iid,)).fetchone()
         assert f[0] == 2
-        assert f[1] == 1500 * 9 and f[2] == 300 * 9, "Se cobran las 9 llamadas, no 1"
+        assert f[1] == 1500 * 11 and f[2] == 300 * 11, "Se cobran las 11 llamadas, no 1"
         assert float(f[3]) > 0 and float(f[4]) >= 0
         assert f[6], "Debe quedar registrado con qué modelo se leyó"
     finally:

@@ -45,16 +45,19 @@ def guion_falso(tmp_path, sobre, codigo=0):
 
 
 # ============================================ el cliente arma bien la llamada
-def test_el_cliente_pide_salida_estructurada_y_solo_lectura(tmp_path):
+def test_el_cliente_pide_salida_estructurada_y_ninguna_herramienta(tmp_path):
     """
     Un modelo que transcribe hojas de granja no tiene por qué poder tocar nada
-    más. Se comprueba que la invocación lo limite.
+    más. Desde el 30-oct-2026 corre sin NINGUNA herramienta: la foto va dentro
+    del mensaje. Así también gasta 13 veces menos que abriéndola con Read.
     """
     registro = tmp_path / "argumentos.txt"
+    entrada = tmp_path / "entrada.txt"
     guion = tmp_path / "claude"
     guion.write_text(
         "#!/bin/sh\n"
         f'printf "%s\\n" "$@" > {registro}\n'
+        f"cat > {entrada}\n"
         f"cat <<'FIN'\n{json.dumps(SOBRE_BUENO)}\nFIN\n", encoding="utf-8")
     guion.chmod(guion.stat().st_mode | stat.S_IEXEC)
 
@@ -62,12 +65,18 @@ def test_el_cliente_pide_salida_estructurada_y_solo_lectura(tmp_path):
     c.leer(b"\xff\xd8\xffimagen", "Transcribe el bloque de EXISTENCIA DE AVES.",
            {"type": "object", "properties": {"filas": {"type": "array"}}})
 
-    args = registro.read_text(encoding="utf-8")
+    args = registro.read_text(encoding="utf-8").split("\n")
     assert "-p" in args, "Debe correr en modo no interactivo"
-    assert "--output-format" in args and "json" in args
     assert "--json-schema" in args, "Sin esquema, la respuesta no viene estructurada"
-    assert "--allowedTools" in args and "Read" in args
-    assert "--add-dir" in args, "Debe abrir acceso solo a la carpeta de trabajo"
+    assert args[args.index("--tools") + 1] == "", "Debe correr sin ninguna herramienta"
+    assert args[args.index("--input-format") + 1] == "stream-json"
+    assert "--add-dir" not in args and "--allowedTools" not in args, \
+        "Ya no se le abre ninguna carpeta"
+    mensaje = json.loads(entrada.read_text(encoding="utf-8"))
+    contenido = mensaje["message"]["content"]
+    assert contenido[0]["type"] == "image", "La foto debe ir dentro del mensaje"
+    assert contenido[0]["source"]["media_type"] == "image/jpeg"
+    assert contenido[1]["text"].startswith("Transcribe el bloque")
 
 
 def test_no_deja_que_una_llave_suelta_empiece_a_facturar(tmp_path, monkeypatch):
@@ -82,21 +91,25 @@ def test_no_deja_que_una_llave_suelta_empiece_a_facturar(tmp_path, monkeypatch):
     assert "ANTHROPIC_AUTH_TOKEN" not in entorno
 
 
-def test_la_imagen_temporal_se_borra_siempre(tmp_path):
+def test_la_foto_no_toca_el_disco(tmp_path):
     trabajo = tmp_path / "trabajo"
     guion = guion_falso(tmp_path, SOBRE_BUENO)
     c = interprete.ClienteClaudeCode(binario=guion, carpeta=str(trabajo))
     c.leer(b"\xff\xd8\xffimagen", "Transcribe el bloque de EXISTENCIA DE AVES.", {})
-    assert list(trabajo.glob("hoja-*.jpg")) == [], "Quedó una foto suelta en el disco"
+    assert list(trabajo.glob("*")) == [], "Quedó una foto suelta en el disco"
 
 
-def test_si_el_cliente_falla_se_borra_igual(tmp_path):
-    trabajo = tmp_path / "trabajo"
+def test_si_el_cliente_falla_lo_dice(tmp_path):
     guion = guion_falso(tmp_path, {"is_error": True}, codigo=1)
-    c = interprete.ClienteClaudeCode(binario=guion, carpeta=str(trabajo))
-    with pytest.raises(RuntimeError):
+    c = interprete.ClienteClaudeCode(binario=guion, carpeta=str(tmp_path / "trabajo"))
+    with pytest.raises(RuntimeError, match="código 1"):
         c.leer(b"\xff\xd8\xffimagen", "Transcribe el bloque de EXISTENCIA DE AVES.", {})
-    assert list(trabajo.glob("hoja-*.jpg")) == []
+
+
+def test_un_png_se_declara_como_png():
+    """Si la preparación falló se manda el original, y no siempre es JPEG."""
+    assert interprete.tipo_imagen(b"\x89PNG\r\n\x1a\n...") == "image/png"
+    assert interprete.tipo_imagen(b"\xff\xd8\xff...") == "image/jpeg"
 
 
 # ================================================ entiende bien la respuesta
@@ -106,6 +119,24 @@ def test_saca_el_resultado_del_sobre(tmp_path):
     assert uso["medido"] is True
     assert uso["entrada"] == 1200 + 5000, "El consumo en caché también cuenta"
     assert uso["salida"] == 300
+
+
+def test_saca_el_resultado_de_la_salida_por_eventos():
+    """Con la foto en el mensaje, la salida es un renglón por evento; manda el «result»."""
+    eventos = [{"type": "system", "subtype": "init"},
+               {"type": "assistant", "message": {"content": []}},
+               {**SOBRE_BUENO, "structured_output": {"filas": [{"caseta": "3"}]}}]
+    contenido, uso = interprete.ClienteClaudeCode._interpretar_sobre(
+        "\n".join(json.dumps(e) for e in eventos) + "\n")
+    assert contenido["filas"][0]["caseta"] == "3"
+    assert uso["entrada"] == 1200 + 5000
+
+
+def test_un_evento_de_error_no_se_confunde_con_un_resultado():
+    eventos = [{"type": "system"}, {"type": "result", "is_error": True,
+                                     "result": "Claude AI usage limit reached|1761872400"}]
+    with pytest.raises(RuntimeError, match="usage limit"):
+        interprete.ClienteClaudeCode._interpretar_sobre("\n".join(json.dumps(e) for e in eventos))
 
 
 def test_acepta_el_resultado_ya_como_objeto(tmp_path):

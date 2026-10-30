@@ -39,13 +39,29 @@ def config(cx, clave, defecto):
     return (r["v"] if r and r["v"] is not None else defecto)
 
 
+RAYAS = {"-", "--", "—", "–", "_"}
+
+
+def _celda(v):
+    """
+    Una raya en el papel es «nada», igual que la celda vacía. La hoja del
+    18-oct-2026 trae rayas en FRÁGIL y en YEMA; con una sola, `float('—')`
+    tumbaba la normalización del reporte entero y se quedaba fuera de las
+    tablas por semana.
+    """
+    if isinstance(v, str):
+        v = v.strip()
+        return "" if v in RAYAS else v
+    return v
+
+
 def a_piezas(cajas, restos, por_caja):
     """cajas + restos -> piezas. Acepta la notacion 'a+b' en restos."""
     total = 0
-    c = (cajas or "").strip() if isinstance(cajas, str) else cajas
+    c = _celda(cajas)
     if c not in (None, ""):
         total += int(float(c)) * por_caja
-    r = (restos or "").strip() if isinstance(restos, str) else restos
+    r = _celda(restos)
     if r in (None, ""):
         return total if (c not in (None, "")) else None
     r = str(r)
@@ -70,6 +86,7 @@ def partir_edad(txt):
 
 
 def a_entero(v):
+    v = _celda(v)
     if v in (None, ""):
         return None
     try:
@@ -79,6 +96,7 @@ def a_entero(v):
 
 
 def a_decimal(v):
+    v = _celda(v)
     if v in (None, ""):
         return None
     try:

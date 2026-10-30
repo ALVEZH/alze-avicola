@@ -1178,15 +1178,9 @@ BLOQUES = {
 
 
 def _reprocesar(reporte_id):
-    """Vuelve a normalizar y validar. Se importa aqui para no cargarlo al arrancar."""
-    try:
-        from normalizador import normalizar
-        from validador import validar
-        normalizar([reporte_id])
-        validar([reporte_id])
-        return None
-    except Exception as exc:
-        return str(exc)[:200]
+    """Vuelve a normalizar y validar. Una sola versión: la que usa también la lectura."""
+    import interprete
+    return interprete.reprocesar(reporte_id)
 
 
 @app.get("/validacion", response_class=HTMLResponse)
@@ -1865,18 +1859,25 @@ async def interpretar_una(imagen_id: int, request: Request,
     import interprete
     resultado = interprete.interpretar(imagen_id)
     if not resultado.get("ok") and not resultado.get("bloques"):
-        ejecutar("UPDATE alze.imagen SET nota=%s WHERE imagen_id=%s",
-                 ((resultado.get("motivo") or "")[:300], imagen_id))
+        estado = interprete.apartar(imagen_id, resultado)
+        auditar(u, "interpretacion_una", "imagen", str(imagen_id),
+                despues={"estado": estado, "motivo": resultado.get("motivo"),
+                         "revision": resultado.get("revision")}, ip=ip_de(request))
         return RedirectResponse(f"/imagenes?msg={resultado.get('motivo')}", 303)
     guardado = interprete.guardar(resultado, procesado_por=u["usuario"])
     ejecutar("UPDATE alze.interpretacion SET disparada_por=%s WHERE imagen_id=%s "
              "AND disparada_por IS NULL", (u["usuario"], imagen_id))
+    if guardado.get("ok"):
+        error = interprete.reprocesar(guardado["reporte_id"])
+        if error:
+            guardado["aviso"] = f"Guardado, pero no se pudo normalizar: {error}"
     auditar(u, "interpretacion_una", "imagen", str(imagen_id),
             despues=guardado, ip=ip_de(request))
     if guardado.get("ok"):
         return RedirectResponse(
             f"/validacion/{guardado['reporte_id']}?msg=Leída del modelo: "
             f"{guardado['discrepancias']} celda(s) sin coincidencia entre las dos lecturas. "
+            f"{guardado.get('aviso', '')} "
             "Nada es real hasta que Control de Producción lo firme.", 303)
     return RedirectResponse(f"/imagenes?msg={guardado.get('motivo')}", 303)
 
