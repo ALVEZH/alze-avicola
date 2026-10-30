@@ -1,0 +1,234 @@
+"""
+Revisión previa, fecha careada y renglones emparejados (sql_f4, 30-oct-2026).
+
+Nacen de la primera hoja de octubre leída de verdad: la sección 9 del
+18-oct-2026 (imagen 1497) salió como 26-02-18-S09 con la producción entera
+en blanco. Venía de lado y no se enderezó; la fecha se leyó en febrero y
+nadie lo marcó; y una lectura nombró los renglones «1..6» y la otra
+«CASETA 1..6», así que ninguno empató. Además, de 540 fotos del grupo, 321
+no eran hojas.
+
+Todo con el cliente falso: ninguna prueba gasta plan.
+"""
+import io
+import sys
+from datetime import date, datetime, timezone
+
+import pytest
+
+sys.path.insert(0, "/opt/avicola/app")
+
+import interprete  # noqa: E402
+import preparacion  # noqa: E402
+from test_bloque_a import db, usuarios_de_prueba  # noqa: E402,F401
+from test_bloque_b5 import (CABEZA, ClienteFalso, imagen_de_prueba, jpeg,  # noqa: E402
+                            limpiar_todo)
+
+
+def estado_de(iid):
+    with db() as cx:
+        return cx.execute("SELECT estado, nota FROM alze.imagen WHERE imagen_id=%s",
+                          (iid,)).fetchone()
+
+
+# ================================================================ revisión
+def test_lo_que_no_es_hoja_se_descarta_sin_pagar_la_lectura():
+    iid, huella = imagen_de_prueba(jpeg("jerga"))
+    try:
+        cliente = ClienteFalso(revision={"es_reporte": False, "arriba": "arriba",
+                                         "que_es": "una jerga sobre una mesa"})
+        r = interprete.interpretar(iid, cliente=cliente, doble=True)
+        assert r["ok"] is False and r.get("no_es_reporte") is True
+        assert len(cliente.llamadas) == 1, "Se leyó una foto que no era hoja"
+        assert interprete.apartar(iid, r) == "descartada"
+        estado, nota = estado_de(iid)
+        assert estado == "descartada" and "jerga" in nota, "La nota debe decir qué se vio"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_la_revision_va_con_la_foto_reducida():
+    iid, huella = imagen_de_prueba(jpeg("reducida", tam=(3000, 2200)))
+    try:
+        cliente = ClienteFalso()
+        interprete.interpretar(iid, cliente=cliente, doble=False)
+        from PIL import Image
+        chica = Image.open(io.BytesIO(cliente.imagenes[0]))
+        grande = Image.open(io.BytesIO(cliente.imagenes[1]))
+        assert max(chica.size) <= interprete.LADO_REVISION
+        assert max(grande.size) > interprete.LADO_REVISION, "La lectura sí va completa"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_la_hoja_de_lado_se_endereza_antes_de_leer():
+    iid, huella = imagen_de_prueba(jpeg("de-lado", tam=(900, 700)))
+    try:
+        cliente = ClienteFalso(revision={"es_reporte": True, "arriba": "derecha",
+                                         "que_es": "hoja de reporte de lado"})
+        r = interprete.interpretar(iid, cliente=cliente, doble=False)
+        from PIL import Image
+        leida = Image.open(io.BytesIO(cliente.imagenes[1]))
+        ancho, alto = (int(x) for x in r["preparacion"]["final"].split("x"))
+        assert leida.size == (alto, ancho), "La foto no se giró antes de leer"
+        assert any("girada 90°" in p for p in r["preparacion"]["pasos"])
+    finally:
+        limpiar_todo(huella)
+
+
+def test_el_giro_sube_el_titulo_que_quedaba_a_la_derecha():
+    """El sentido importa: girar al revés deja la hoja de cabeza."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (400, 300), "white")
+    ImageDraw.Draw(im).rectangle([380, 0, 399, 299], fill="black")   # el «título», a la derecha
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG")
+    datos, nota = preparacion.girar(buf.getvalue(), "derecha")
+    g = Image.open(io.BytesIO(datos)).convert("L")
+    assert g.size == (300, 400)
+    assert g.getpixel((150, 8)) < 60, "El título debió quedar arriba"
+    assert g.getpixel((150, 390)) > 200
+    assert "a la derecha" in nota
+
+
+def test_derecha_ya_no_se_gira():
+    datos = jpeg("derecho")
+    assert preparacion.girar(datos, "arriba") == (datos, None)
+    assert preparacion.girar(datos, None) == (datos, None)
+
+
+# ============================================================== encabezado
+def test_dos_encabezados_distintos_no_crean_reporte():
+    iid, huella = imagen_de_prueba(jpeg("dos-fechas"))
+    try:
+        cliente = ClienteFalso(cabezas=[dict(CABEZA), {**CABEZA, "fecha": "2026-02-01"}])
+        r = interprete.interpretar(iid, cliente=cliente, doble=True)
+        assert r["ok"] is False and r.get("requiere_captura") is True
+        assert "fecha" in r["motivo"]
+        assert len(cliente.llamadas) == 3, "Con la llave en duda no se leen los bloques"
+        assert interprete.apartar(iid, r) == "ilegible"
+        assert estado_de(iid)[0] == "ilegible"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_la_seccion_se_escribe_como_el_catalogo():
+    assert interprete._normalizar_seccion("9") == "S09"
+    assert interprete._normalizar_seccion("S9") == "S09"
+    assert interprete._normalizar_seccion(" s 03 ") == "S03"
+    assert interprete._normalizar_seccion("CC") == "CC"
+    assert interprete._normalizar_seccion(None) is None
+
+
+# =================================================================== fecha
+@pytest.mark.fecha_real
+def test_la_fecha_que_no_cuadra_con_la_foto_se_aparta():
+    """El caso de la hoja 1497: foto del 19-oct, hoja leída como de otro mes."""
+    iid, huella = imagen_de_prueba(jpeg("fecha-mala"), nombre="IMG-20261019-WA0001.jpg")
+    try:
+        cliente = ClienteFalso()            # su encabezado dice 2026-01-02
+        r = interprete.interpretar(iid, cliente=cliente, doble=False)
+        assert r["ok"] is False and r.get("fecha_dudosa") is True
+        assert "19-10-2026" in r["motivo"] and "nombre del archivo" in r["motivo"]
+        assert len(cliente.llamadas) == 2, "Con la fecha en duda no se leen los bloques"
+    finally:
+        limpiar_todo(huella)
+
+
+@pytest.mark.fecha_real
+def test_la_fecha_que_cuadra_pasa():
+    iid, huella = imagen_de_prueba(jpeg("fecha-buena"), nombre="IMG-20260103-WA0001.jpg")
+    try:
+        r = interprete.interpretar(iid, cliente=ClienteFalso(), doble=False)
+        assert r["ok"] is True and set(r["bloques"]) == set(interprete.CAMPOS)
+    finally:
+        limpiar_todo(huella)
+
+
+def test_la_llegada_sale_del_nombre_y_si_no_de_cuando_entro():
+    entro = datetime(2026, 10, 30, 22, 33, tzinfo=timezone.utc)
+    llegada = interprete.fecha_de_llegada
+    assert llegada({"nombre_origen": "IMG-20261019-WA0012.jpg", "recibida_en": entro}) == \
+        (date(2026, 10, 19), "nombre del archivo")
+    assert llegada({"nombre_origen": "20261008-170205_ACEF.jpg", "recibida_en": entro})[0] == \
+        date(2026, 10, 8)
+    # 22:33 UTC del 30 todavía es 30 en México; el nombre sin fecha cae a la llegada
+    assert llegada({"nombre_origen": "whatsapp-AC8F", "recibida_en": entro}) == \
+        (date(2026, 10, 30), "llegada al sistema")
+    assert llegada({"nombre_origen": "IMG-20261399-WA1.jpg", "recibida_en": entro})[0] == \
+        date(2026, 10, 30), "Una fecha imposible en el nombre no se usa"
+
+
+def test_revisar_fecha():
+    llegada = date(2026, 10, 19)
+    assert interprete.revisar_fecha("2026-10-18", llegada, 15) is None
+    assert interprete.revisar_fecha("2026-10-20", llegada, 15) is None, "Un día de holgura"
+    assert "después" in interprete.revisar_fecha("2026-10-22", llegada, 15)
+    assert "243 días" in interprete.revisar_fecha("2026-02-18", llegada, 15)
+    assert "no es una fecha" in interprete.revisar_fecha("18-oct-26", llegada, 15)
+    assert interprete.revisar_fecha("2026-02-18", None, 15) is None, \
+        "Sin llegada conocida no se inventa un rango"
+
+
+# =============================================================== renglones
+def test_caseta_con_y_sin_la_palabra_es_el_mismo_renglon():
+    a = [{"caseta": "CASETA 1", "blanco_cajas": "149", "total_restos": "3 + 67"},
+         {"caseta": "CASETA 2", "blanco_cajas": "90", "total_restos": "—"},
+         {"caseta": "TOTAL", "blanco_cajas": "239", "total_restos": None}]
+    b = [{"caseta": "1", "blanco_cajas": "149", "total_restos": "3+67"},
+         {"caseta": "2", "blanco_cajas": "90", "total_restos": None},
+         {"caseta": "Total", "blanco_cajas": "239", "total_restos": "-"}]
+    filas, dif = interprete._comparar(a, b, "caseta")
+    assert dif == [], f"Decían lo mismo y se marcó como distinto: {dif}"
+    assert [f["caseta"] for f in filas] == ["1", "2", "TOTAL"]
+    assert filas[0]["total_restos"] == "3 + 67", "Se guarda lo que escribió la primera lectura"
+
+
+def test_lo_que_de_verdad_difiere_se_sigue_marcando():
+    filas, dif = interprete._comparar([{"caseta": "CASETA 1", "blanco_cajas": "149"}],
+                                      [{"caseta": "1", "blanco_cajas": "148"}], "caseta")
+    assert filas[0]["blanco_cajas"] is None and len(dif) == 1
+
+
+def test_las_etiquetas_reales_del_censo_no_se_mutilan():
+    for etiqueta in ("C1", "2R", "4.1", "D2"):
+        assert interprete._llave_renglon(etiqueta, "caseta") == etiqueta
+    assert interprete._llave_renglon("Caseta 2R", "caseta") == "2R"
+    assert interprete._llave_renglon("Caja", "envase") == "CAJA", "En envases no se quita nada"
+
+
+def test_un_renglon_repetido_no_se_pierde():
+    filas, dif = interprete._comparar([{"caseta": "1", "x": "a"}, {"caseta": "1", "x": "b"}],
+                                      [{"caseta": "1", "x": "a"}, {"caseta": "1", "x": "b"}],
+                                      "caseta")
+    assert len(filas) == 2 and dif == []
+
+
+# ==================================================================== cupo
+def test_el_plan_sin_cupo_detiene_la_lectura_y_no_pierde_la_foto():
+    iid, huella = imagen_de_prueba(jpeg("sin-cupo"))
+    try:
+        cliente = ClienteFalso(falla="Claude AI usage limit reached|1761872400", veces_falla=5)
+        r = interprete.interpretar(iid, cliente=cliente, doble=True)
+        assert r["ok"] is False and r.get("limite") is True
+        assert len(cliente.llamadas) == 1, "Sin cupo, no se reintenta ni se sigue"
+        assert interprete.apartar(iid, r) == "recibida"
+        assert estado_de(iid)[0] == "recibida", "La foto debe quedar para la siguiente corrida"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_reconoce_los_avisos_de_limite():
+    assert interprete.es_limite_de_uso("Claude AI usage limit reached|1761872400")
+    assert interprete.es_limite_de_uso("You've hit your limit · resets 3am")
+    assert not interprete.es_limite_de_uso("overloaded_error")
+
+
+# ============================================================ normalizador
+def test_una_raya_en_el_papel_no_tumba_la_normalizacion():
+    import normalizador
+    assert normalizador.a_piezas("—", "—", 360) is None
+    assert normalizador.a_piezas("2", "–", 360) == 720
+    assert normalizador.a_piezas("1", "3+67", 360) == 1507
+    assert normalizador.a_entero("-") is None
+    assert normalizador.a_decimal(" — ") is None

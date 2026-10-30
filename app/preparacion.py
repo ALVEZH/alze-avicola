@@ -113,6 +113,52 @@ def recortar_papel(im, margen=0.015):
     return im.crop(caja), f"recortada la hoja, se quitó {quitado}% de la foto"
 
 
+GIROS = {"derecha": 90, "izquierda": -90, "abajo": 180}   # PIL gira contra el reloj
+DONDE = {"derecha": "a la derecha", "izquierda": "a la izquierda", "abajo": "abajo: estaba de cabeza"}
+
+
+def girar(datos, arriba):
+    """
+    Endereza la foto según hacia dónde quedó el título. Devuelve (jpeg, nota);
+    la nota es None si no hubo que girar.
+
+    Las rayas no alcanzan: la hoja del 18-oct-2026, fotografiada de noche y con
+    las líneas en rosa pálido, dio «6 rayas en fila, 5 en columna» y se mandó
+    de lado; el modelo la fechó en febrero. Quien sí distingue el título es el
+    modelo, en la revisión previa. Si el título queda a la derecha, girar 90°
+    contra el reloj lo sube; comprobado contra esa misma hoja.
+    """
+    angulo = GIROS.get(arriba or "")
+    if not angulo:
+        return datos, None
+    import io
+    from PIL import Image
+    im = Image.open(io.BytesIO(datos)).rotate(angulo, expand=True)
+    if im.mode != "RGB":
+        im = im.convert("RGB")
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=85, optimize=True)
+    return buf.getvalue(), f"girada {abs(angulo)}° porque el título quedaba {DONDE[arriba]}"
+
+
+def reducir(datos, lado):
+    """Una copia chica para la revisión previa. Si no se puede, va la original."""
+    try:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(datos))
+        if max(im.size) <= lado:
+            return datos
+        escala = lado / max(im.size)
+        im = im.convert("RGB").resize((max(1, int(im.width * escala)),
+                                       max(1, int(im.height * escala))), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=80, optimize=True)
+        return buf.getvalue()
+    except Exception:
+        return datos
+
+
 def preparar(ruta, lado_max=2576):
     """
     El camino completo. Devuelve (jpeg, notas).

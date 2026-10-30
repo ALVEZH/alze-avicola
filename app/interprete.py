@@ -8,6 +8,13 @@ Diseño:
   * La foto se prepara antes de mandarla (rotación EXIF, recorte del papel,
     contraste y escala). Sube el acierto y baja el costo: una foto recortada
     pesa menos que la original con mesa y piso incluidos.
+  * Antes de leer, una REVISIÓN barata con la foto reducida: ¿es la hoja de
+    reporte? ¿hacia dónde quedó el título? Al grupo llegan jergas, cajas y
+    pantallas (321 de 540 fotos de octubre no eran hojas), y una hoja de lado
+    se lee mal: la del 18-oct salió fechada en febrero por venir girada.
+  * El encabezado también se lee dos veces, y la fecha se carea contra el
+    día en que llegó la foto: una fecha mal leída manda el reporte a otra
+    semana sin que nadie lo note.
   * Se interpreta BLOQUE POR BLOQUE, no toda la hoja de una vez, para que el
     modelo se concentre en menos celdas a la vez.
   * Con doble lectura activada, se interpreta dos veces por separado y se
@@ -19,8 +26,10 @@ Diseño:
 import base64
 import json
 import os
+import re
 import time
-from datetime import datetime, timezone
+import unicodedata
+from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 from psycopg.rows import dict_row
@@ -30,6 +39,7 @@ DSN = os.environ.get("AVICOLA_DB_DSN") or next(
     if l.startswith("AVICOLA_DB_DSN="))
 
 LADO_MAX = 2576          # el máximo que aprovecha la visión de alta resolución
+LADO_REVISION = 1024     # para decir «es la hoja y está de lado» sobran píxeles
 REINTENTOS = 3
 DIR_CANONICAS = "/opt/avicola/datos/imagenes/canonicas"
 
@@ -82,6 +92,15 @@ def preparar_imagen(ruta: str, lado_max: int = LADO_MAX) -> tuple[bytes, dict]:
     except ImportError:
         return open(ruta, "rb").read(), {"preparada": False,
                                          "motivo": "falta el módulo de preparación"}
+
+
+def tipo_imagen(datos: bytes) -> str:
+    """Si la preparación falló se manda el original, y no siempre es JPEG."""
+    if datos[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if datos[:4] == b"RIFF" and datos[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"
 
 
 # ================================================================= esquemas
@@ -137,11 +156,33 @@ Reglas que no se rompen:
 - La columna «BLANCO» significa huevo bueno, no huevo de color blanco.
 - No sumes, no calcules, no completes. Solo lee.
 
-Sobre la imagen: ya viene enderezada y recortada. **Léela directamente.** No
-intentes recortarla, ampliarla ni convertirla con herramientas del sistema:
-no están disponibles y cada intento gasta tiempo sin acercarte al dato. Si algo
-no se alcanza a leer, esa celda va en null y se acabó — es una respuesta
-correcta, no una falla."""
+Sobre la imagen: ya viene recortada y, salvo en la revisión inicial, enderezada.
+**Léela directamente.** No tienes herramientas y no las necesitas. Si algo no se
+alcanza a leer, esa celda va en null y se acabó — es una respuesta correcta, no
+una falla."""
+
+# La revisión NO menciona los bloques por nombre en mayúsculas a propósito: los
+# clientes de prueba reconocen el bloque pedido por esas palabras.
+ESQUEMA_REVISION = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "es_reporte": {"type": "boolean",
+                       "description": "true sólo si la foto es el formato impreso de reporte "
+                                      "diario de granja, lleno a mano"},
+        "arriba": {"type": "string", "enum": ["arriba", "derecha", "abajo", "izquierda"],
+                   "description": "Hacia qué lado de la foto queda el título impreso del formato"},
+        "que_es": {"type": "string", "description": "En pocas palabras, qué se ve en la foto"},
+    },
+    "required": ["es_reporte", "arriba", "que_es"],
+}
+
+INSTRUCCION_REVISION = (
+    "Revisa la foto antes de leerla. Di si es el formato impreso «Reporte de producción "
+    "diaria en granjas» de Unión Agropecuaria ALZE, lleno a mano. Una foto de otra cosa "
+    "—una jerga, una caja, una pantalla, otro papel, una persona— NO lo es, aunque venga "
+    "del mismo grupo. Di también hacia qué lado de la foto queda el título impreso «UNION "
+    "AGROPECUARIA ALZE»: arriba si se lee derecho, derecha o izquierda si la hoja está de "
+    "lado, abajo si está de cabeza. No transcribas nada más.")
 
 INSTRUCCION = {
     "produccion": "Transcribe el bloque de PRODUCCIÓN: un renglón por caseta, con cajas y "
@@ -254,7 +295,7 @@ class ClienteAnthropic:
                            "format": {"type": "json_schema", "schema": esquema}},
             system=CONTEXTO,
             messages=[{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                {"type": "image", "source": {"type": "base64", "media_type": tipo_imagen(imagen),
                                              "data": base64.b64encode(imagen).decode()}},
                 {"type": "text", "text": instruccion},
             ]}])
@@ -276,6 +317,9 @@ class ClienteDemostracion:
 
     def leer(self, imagen, instruccion, esquema):
         uso = {"entrada": 0, "salida": 0}
+        if instruccion == INSTRUCCION_REVISION:
+            return {"es_reporte": True, "arriba": "arriba",
+                    "que_es": "lectura simulada"}, uso
         if "encabezado" in instruccion:
             return {"seccion": "S03", "fecha": "2026-08-05",
                     "encargado": "(demostración)", "supervisor": "(demostración)",
@@ -312,9 +356,13 @@ class ClienteClaudeCode:
     ese límite se agota la lectura se detiene hasta que la ventana reinicie —
     y eso el sistema lo reporta, no lo esconde.
 
-    Se le pasa la imagen como archivo y se le abre acceso SOLO a esa carpeta y
-    SOLO a la herramienta de lectura. Un modelo que está transcribiendo hojas
-    de granja no tiene por qué poder tocar la base ni el resto del disco.
+    La imagen va DENTRO del mensaje y el cliente corre SIN NINGUNA herramienta.
+    Antes se le dejaba la foto en disco y se le permitía leerla: el cliente
+    cargaba la definición de todas sus herramientas y daba una vuelta extra
+    sólo para abrir el archivo. Medido el 30-oct-2026 con la misma hoja y el
+    mismo encabezado: 39 mil tokens y 3 turnos así, contra 2.9 mil y 2 turnos
+    con la foto en el mensaje. Y un modelo que transcribe hojas de granja no
+    tiene por qué poder tocar la base ni el disco: ahora ni siquiera lo ve.
     """
 
     simulado = False
@@ -341,40 +389,40 @@ class ClienteClaudeCode:
 
     def leer(self, imagen: bytes, instruccion: str, esquema: dict) -> tuple[dict, dict]:
         import subprocess
-        import tempfile
-        import uuid
 
+        # La carpeta de trabajo sólo es el directorio donde corre: ya no se
+        # escribe ahí ninguna foto.
         os.makedirs(self.carpeta, exist_ok=True)
-        nombre = os.path.join(self.carpeta, f"hoja-{uuid.uuid4().hex}.jpg")
-        with open(nombre, "wb") as fh:
-            fh.write(imagen)
-        try:
-            prompt = (f"Lee la imagen del archivo {nombre} y responde el bloque pedido.\n\n"
-                      f"{instruccion}")
-            cmd = [
-                self.binario, "-p", prompt,
-                "--output-format", "json",
-                "--json-schema", json.dumps(esquema),
-                "--system-prompt", CONTEXTO,
-                "--add-dir", self.carpeta,
-                "--allowedTools", "Read",
-                "--setting-sources", "",
-                "--disable-slash-commands",
-            ]
-            if self.modelo:
-                cmd += ["--model", self.modelo]
-            r = subprocess.run(cmd, capture_output=True, text=True,
-                               timeout=self.timeout, env=self._entorno(),
-                               cwd=self.carpeta)
-            if r.returncode != 0:
-                salida = (r.stderr or r.stdout or "")[-400:]
-                raise RuntimeError(f"El cliente devolvió código {r.returncode}: {salida}")
-            return self._interpretar_sobre(r.stdout)
-        finally:
+        mensaje = {"type": "user", "message": {"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": tipo_imagen(imagen),
+                                         "data": base64.b64encode(imagen).decode()}},
+            {"type": "text", "text": instruccion},
+        ]}}
+        cmd = [
+            self.binario, "-p",
+            "--input-format", "stream-json",
+            "--output-format", "stream-json", "--verbose",
+            "--json-schema", json.dumps(esquema),
+            "--system-prompt", CONTEXTO,
+            "--tools", "",
+            "--setting-sources", "",
+            "--disable-slash-commands",
+        ]
+        if self.modelo:
+            cmd += ["--model", self.modelo]
+        r = subprocess.run(cmd, input=json.dumps(mensaje) + "\n", capture_output=True,
+                           text=True, timeout=self.timeout, env=self._entorno(),
+                           cwd=self.carpeta)
+        if r.returncode != 0:
+            # El motivo útil —«usage limit reached», «not logged in»— viene dentro
+            # del evento «result»; la cola cruda de la salida lo dejaba cortado.
             try:
-                os.remove(nombre)
-            except OSError:
-                pass
+                self._interpretar_sobre(r.stdout)
+                salida = (r.stderr or r.stdout or "")[-400:]
+            except RuntimeError as exc:
+                salida = str(exc)[:400]
+            raise RuntimeError(f"El cliente devolvió código {r.returncode}: {salida}")
+        return self._interpretar_sobre(r.stdout)
 
     @staticmethod
     def _interpretar_sobre(salida: str) -> tuple[dict, dict]:
@@ -382,14 +430,28 @@ class ClienteClaudeCode:
         El cliente devuelve un sobre JSON con el resultado adentro. La forma
         exacta puede variar entre versiones, así que se busca el contenido en
         varios lugares en vez de dar por hecha una estructura.
+
+        Con la entrada por mensaje la salida es un renglón JSON por evento; el
+        sobre es el último de tipo «result».
         """
         try:
             sobre = json.loads(salida)
         except json.JSONDecodeError:
-            raise RuntimeError(f"El cliente no devolvió JSON: {salida[:300]}")
+            sobre = None
+            for renglon in reversed(salida.splitlines()):
+                try:
+                    evento = json.loads(renglon)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(evento, dict) and evento.get("type") == "result":
+                    sobre = evento
+                    break
+            if sobre is None:
+                raise RuntimeError(f"El cliente no devolvió JSON: {salida[:300]}")
 
         if isinstance(sobre, dict) and sobre.get("is_error"):
-            raise RuntimeError(f"El cliente reportó un error: {str(sobre)[:300]}")
+            raise RuntimeError("El cliente reportó un error: "
+                               f"{sobre.get('result') or str(sobre)[:300]}")
 
         contenido = None
         if isinstance(sobre, dict):
@@ -439,17 +501,79 @@ def _con_reintento(fn, intentos=REINTENTOS, espera=2.0):
     return None, str(ultimo)[:250]
 
 
+def es_limite_de_uso(texto) -> bool:
+    """
+    ¿El plan se quedó sin cupo? Entonces no tiene caso seguir con el lote: cada
+    foto que siga va a fallar igual. Se para, y las fotos se quedan en espera
+    hasta que la ventana del plan reinicie — ninguna se pierde.
+    """
+    t = str(texto or "").lower()
+    return any(p in t for p in ("usage limit", "hit your limit", "limit reached",
+                                "límite de uso", "limite de uso"))
+
+
+def _sin_acentos(texto):
+    return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+
+
+def _llave_renglon(valor, llave):
+    """
+    El nombre con el que se emparejan los renglones de las dos lecturas.
+
+    En la hoja del 18-oct-2026 una lectura nombró los renglones «1..6» y la
+    otra «CASETA 1..6»: ningún renglón empató y la producción entera se fue
+    a null por «no coincidir». Las dos decían lo mismo. Sólo se quita la
+    palabra CASETA: «C1», «2R» o «4.1» son etiquetas reales del censo.
+    """
+    if valor is None:
+        return None
+    t = _sin_acentos(re.sub(r"\s+", " ", str(valor)).strip().upper())
+    if llave == "caseta":
+        t = re.sub(r"^CASETA\s*", "", t).strip()
+    return t or None
+
+
+_VACIOS = {"", "-", "--", "—", "–", "_"}
+
+
+def _valor_para_comparar(v):
+    """«3+67» y «3 + 67» son lo mismo; una raya y una celda vacía, también."""
+    if v is None:
+        return None
+    t = re.sub(r"\s+", "", str(v)).upper()
+    return None if t in _VACIOS else t
+
+
+def _con_llave(filas, llave):
+    """Renglones con su llave normalizada. Una llave repetida se numera, no se pisa."""
+    salida, vistas = [], {}
+    for f in filas or []:
+        if not isinstance(f, dict):
+            continue
+        k = _llave_renglon(f.get(llave), llave)
+        vistas[k] = vistas.get(k, 0) + 1
+        if vistas[k] > 1:
+            k = f"{k}#{vistas[k]}"
+        salida.append((k, {**f, llave: _llave_renglon(f.get(llave), llave)}))
+    return salida
+
+
 def _comparar(a, b, llave):
     """
     Dos lecturas independientes. Donde coinciden, el valor entra con confianza
     alta; donde difieren, se deja null y se marca la celda. Nunca se escoge
     "la más probable".
+
+    Coincidir es decir lo mismo, no escribirlo igual: se comparan la etiqueta y
+    el valor normalizados, y se guarda lo que escribió la primera lectura.
     """
-    filas_a = {str(f.get(llave)): f for f in (a or [])}
-    filas_b = {str(f.get(llave)): f for f in (b or [])}
+    filas_a, filas_b = _con_llave(a, llave), _con_llave(b, llave)
+    dict_b = dict(filas_b)
+    orden = [k for k, _ in filas_a] + [k for k, _ in filas_b if k not in dict(filas_a)]
+    dict_a = dict(filas_a)
     salida, discrepancias = [], []
-    for etiqueta in sorted(set(filas_a) | set(filas_b), key=lambda x: (x is None, x)):
-        fa, fb = filas_a.get(etiqueta), filas_b.get(etiqueta)
+    for etiqueta in orden:
+        fa, fb = dict_a.get(etiqueta), dict_b.get(etiqueta)
         if not fa or not fb:
             discrepancias.append({"fila": etiqueta, "campo": "(renglón completo)",
                                   "a": bool(fa), "b": bool(fb)})
@@ -458,8 +582,8 @@ def _comparar(a, b, llave):
         fila = {}
         for campo in fa:
             va, vb = fa.get(campo), fb.get(campo)
-            if va == vb:
-                fila[campo] = va
+            if _valor_para_comparar(va) == _valor_para_comparar(vb):
+                fila[campo] = va if va is not None else vb
             else:
                 fila[campo] = None
                 discrepancias.append({"fila": etiqueta, "campo": campo, "a": va, "b": vb})
@@ -467,10 +591,94 @@ def _comparar(a, b, llave):
     return salida, discrepancias
 
 
+def _normalizar_seccion(valor):
+    """«9», «S9» y «S09» son la misma sección; el catálogo la llama S09."""
+    if valor is None:
+        return None
+    t = re.sub(r"\s+", "", str(valor)).upper()
+    m = re.fullmatch(r"S?0*(\d{1,2})", t)
+    return f"S{int(m.group(1)):02d}" if m else t or None
+
+
+CAMPOS_FIRMA = ("encargado", "supervisor", "chofer", "observaciones")
+
+
+def _comparar_encabezado(a, b):
+    """
+    Sección y fecha son la llave del reporte: si las dos lecturas no dicen lo
+    mismo, no hay reporte que crear. Los nombres que no coinciden se dejan en
+    null, como cualquier otra celda.
+    """
+    salida = {"seccion": a.get("seccion"), "fecha": a.get("fecha"),
+              "legible": bool(a.get("legible")) and bool(b.get("legible")),
+              "confianza": min(a.get("confianza") or 0, b.get("confianza") or 0)}
+    for campo in CAMPOS_FIRMA:
+        va, vb = a.get(campo), b.get(campo)
+        salida[campo] = va if _valor_para_comparar(va) == _valor_para_comparar(vb) else None
+    dudas = [c for c in ("seccion", "fecha") if a.get(c) != b.get(c)]
+    return salida, dudas
+
+
+def fecha_de_llegada(img, zona="America/Mexico_City"):
+    """
+    El día en que la foto se tomó o llegó. Si el nombre trae la fecha —como los
+    nombra WhatsApp (IMG-20261019-WA0012) o el rescate del grupo
+    (20261019-084146_…)—, ésa manda: una foto cargada a mano semanas después
+    llegó hoy, pero se tomó entonces. Si no, el momento en que entró al sistema.
+    """
+    # Las del webhook se nombran con el id del mensaje, que es hexadecimal y
+    # puede traer por casualidad algo con forma de fecha: ésas usan la llegada.
+    m = None if img.get("origen") == "webhook" else re.search(
+        r"(?<![0-9A-Fa-f])(20\d{2})(\d{2})(\d{2})(?!\d)", img.get("nombre_origen") or "")
+    if m:
+        try:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3))), "nombre del archivo"
+        except ValueError:
+            pass
+    llegada = img.get("recibida_en")
+    if isinstance(llegada, datetime):
+        try:
+            from zoneinfo import ZoneInfo
+            return llegada.astimezone(ZoneInfo(zona)).date(), "llegada al sistema"
+        except Exception:
+            return llegada.date(), "llegada al sistema"
+    return None, None
+
+
+def revisar_fecha(fecha_txt, llegada, dias_max):
+    """
+    Devuelve None si la fecha cuadra, o el motivo si no. Una hoja no puede ser
+    de después de que llegó su foto (se da un día de holgura por la zona
+    horaria), ni de más de `dias_max` días antes.
+    """
+    try:
+        fecha = date.fromisoformat(str(fecha_txt))
+    except ValueError:
+        return f"la fecha leída «{fecha_txt}» no es una fecha"
+    if llegada is None:
+        return None
+    if fecha > llegada + timedelta(days=1):
+        return f"la hoja diría {fecha:%d-%m-%Y}, después de que llegó la foto ({llegada:%d-%m-%Y})"
+    if (llegada - fecha).days > dias_max:
+        return (f"la hoja diría {fecha:%d-%m-%Y}, {(llegada - fecha).days} días antes de que "
+                f"llegara la foto ({llegada:%d-%m-%Y}); el máximo es {dias_max}")
+    return None
+
+
+INSTRUCCION_ENCABEZADO = (
+    "Lee el encabezado: sección, fecha y firmas. La sección es el número escrito a mano "
+    "arriba a la derecha (por ejemplo 9 → S09). La fecha se escribe a mano como día, mes "
+    "y año (18-oct-26, 18/10/26): devuélvela como AAAA-MM-DD.")
+
+
 def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
     """
     Interpreta una imagen ya guardada. Devuelve un diccionario con el
     encabezado, los cuatro bloques, el costo y las discrepancias.
+
+    Se detiene antes de leer los bloques —que es lo caro— cuando la foto no es
+    una hoja de reporte (`no_es_reporte`), cuando sección o fecha no se pueden
+    establecer (`requiere_captura`) o cuando el plan se quedó sin cupo (`limite`).
     """
     inicio = time.time()
     with _cx() as cx:
@@ -484,6 +692,12 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         api_key = config(cx, "modelo.api_key")
         if doble is None:
             doble = config(cx, "captura.doble_lectura", "true") == "true"
+        revisar = config(cx, "captura.revision_previa", "true") == "true"
+        try:
+            dias_max = int(config(cx, "captura.dias_atraso_max", "15"))
+        except ValueError:
+            dias_max = 15
+        zona = config(cx, "sistema.zona_horaria", "America/Mexico_City")
 
     if cliente is None:
         hay, fuente, nota = credenciales({"api_key": api_key})
@@ -503,10 +717,11 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
     datos, notas = preparar_imagen(img["ruta"])
     # `bloques` permite pedir uno solo. Sirve para probar sin pagar los cinco.
     pedidos = [b for b in CAMPOS if not bloques or b in bloques]
+    simulado = getattr(cliente, "simulado", False)
     resultado = {"ok": True, "imagen_id": imagen_id, "preparacion": notas,
                  "bloques": {}, "discrepancias": [], "errores": [],
                  "parcial": bool(bloques) and set(pedidos) != set(CAMPOS),
-                 "simulado": getattr(cliente, "simulado", False),
+                 "simulado": simulado,
                  "fuente": locals().get("resultado_fuente"),
                  "uso": {"entrada": 0, "salida": 0}, "lecturas": 2 if doble else 1}
 
@@ -514,46 +729,106 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         resultado["uso"]["entrada"] += uso.get("entrada", 0)
         resultado["uso"]["salida"] += uso.get("salida", 0)
 
+    def detener(motivo, **marcas):
+        resultado.update({"ok": False, "motivo": motivo, **marcas})
+        return _cerrar(resultado, cliente, inicio)
+
+    def fallo(bloque, error):
+        resultado["errores"].append({"bloque": bloque, "error": error})
+        if es_limite_de_uso(error):
+            return detener("El plan se quedó sin cupo: la foto queda en espera y se lee "
+                           "cuando la ventana reinicie. No se perdió nada.", limite=True)
+        return None
+
+    # ---- revisión: ¿es la hoja? ¿hacia dónde está? ----
+    if revisar:
+        import preparacion
+        chica = preparacion.reducir(datos, LADO_REVISION)
+        rev, error = _con_reintento(lambda: cliente.leer(
+            chica, INSTRUCCION_REVISION, ESQUEMA_REVISION))
+        if error:
+            return fallo("revisión", error) or detener(f"No se pudo revisar la foto: {error}")
+        vista, uso = rev
+        acumular(uso)
+        resultado["revision"] = vista
+        if vista.get("es_reporte") is False:
+            return detener(f"No es una hoja de reporte: {vista.get('que_es') or 'otra cosa'}.",
+                           no_es_reporte=True)
+        datos, nota = preparacion.girar(datos, vista.get("arriba"))
+        if nota:
+            notas.setdefault("pasos", []).append(f"revisión: {nota}")
+
     # ---- encabezado ----
-    enc, error = _con_reintento(lambda: cliente.leer(
-        datos, "Lee el encabezado: sección, fecha y firmas.", ESQUEMA_ENCABEZADO))
-    if error:
-        resultado["errores"].append({"bloque": "encabezado", "error": error})
-        resultado["ok"] = False
-    else:
+    lecturas_enc = []
+    for _ in range(2 if doble else 1):
+        enc, error = _con_reintento(lambda: cliente.leer(
+            datos, INSTRUCCION_ENCABEZADO, ESQUEMA_ENCABEZADO))
+        if error:
+            return fallo("encabezado", error) or detener(f"No se pudo leer el encabezado: {error}")
         cabeza, uso = enc
         acumular(uso)
-        resultado["encabezado"] = cabeza
+        cabeza = {**cabeza, "seccion": _normalizar_seccion(cabeza.get("seccion"))}
+        lecturas_enc.append(cabeza)
+    if len(lecturas_enc) == 2:
+        cabeza, dudas = _comparar_encabezado(*lecturas_enc)
+        if dudas:
+            resultado["encabezado"] = cabeza
+            detalle = "; ".join(f"{c}: «{lecturas_enc[0].get(c)}» contra «{lecturas_enc[1].get(c)}»"
+                                for c in dudas)
+            return detener(f"Las dos lecturas del encabezado no coinciden ({detalle}). Se aparta "
+                           "para captura a mano.", requiere_captura=True)
+    else:
+        cabeza = lecturas_enc[0]
+    resultado["encabezado"] = cabeza
+    if not cabeza.get("seccion") or not cabeza.get("fecha"):
+        return detener("No se pudo leer la sección o la fecha del encabezado. Se aparta para "
+                       "captura a mano.", requiere_captura=True)
+    if not simulado:
+        llegada, de_donde = fecha_de_llegada(img, zona)
+        problema = revisar_fecha(cabeza["fecha"], llegada, dias_max)
+        if problema:
+            return detener(f"Fecha dudosa: {problema} (fecha de la foto tomada del {de_donde}). "
+                           "Se aparta para captura a mano.", requiere_captura=True,
+                           fecha_dudosa=True)
 
     # ---- los cuatro bloques ----
     for bloque in pedidos:
         campos = CAMPOS[bloque]
+        llave = campos[0]
         esquema = {"type": "object", "additionalProperties": False,
                    "properties": {"filas": _celdas(campos)}, "required": ["filas"]}
         lectura1, error = _con_reintento(
             lambda: cliente.leer(datos, INSTRUCCION[bloque], esquema))
         if error:
-            resultado["errores"].append({"bloque": bloque, "error": error})
+            parar = fallo(bloque, error)
+            if parar:
+                return parar
             resultado["ok"] = False
             continue
         d1, uso1 = lectura1
         acumular(uso1)
-        filas = d1.get("filas", [])
+        filas = [f for _, f in _con_llave(d1.get("filas", []), llave)]
         if doble:
             lectura2, error2 = _con_reintento(
                 lambda: cliente.leer(datos, INSTRUCCION[bloque], esquema))
             if error2:
-                resultado["errores"].append({"bloque": bloque, "error": error2})
+                parar = fallo(bloque, error2)
+                if parar:
+                    return parar
             else:
                 d2, uso2 = lectura2
                 acumular(uso2)
-                llave = campos[0]
                 filas, discrepancias = _comparar(filas, d2.get("filas", []), llave)
                 for x in discrepancias:
                     x["bloque"] = bloque
                 resultado["discrepancias"].extend(discrepancias)
         resultado["bloques"][bloque] = filas
 
+    return _cerrar(resultado, cliente, inicio)
+
+
+def _cerrar(resultado, cliente, inicio):
+    """Tiempo y consumo, también cuando la lectura se detuvo antes de terminar."""
     resultado["segundos"] = round(time.time() - inicio, 2)
     # Sobre la suscripcion NO hay costo en dolares: lo que se consume es el
     # limite del plan. Poner un importe ahi seria inventar una factura que no
@@ -702,8 +977,51 @@ def guardar(resultado: dict, procesado_por="interprete"):
             "discrepancias": len(resultado.get("discrepancias", []))}
 
 
+def reprocesar(reporte_id):
+    """
+    Normaliza y valida un reporte. Devuelve None, o el error si algo falló.
+
+    Sin este paso la lectura se quedaba en la capa cruda: las tablas por semana
+    y por unidad salen de lo normalizado, y las reglas de validación no corrían
+    hasta que alguien corrigiera una celda a mano.
+    """
+    try:
+        from normalizador import normalizar
+        from validador import validar
+        normalizar([reporte_id])
+        validar([reporte_id])
+        return None
+    except Exception as exc:
+        return str(exc)[:200]
+
+
+def apartar(imagen_id, resultado):
+    """
+    Lo que se hace con una foto cuya lectura se detuvo. Devuelve el estado.
+
+    · no es la hoja de reporte → «descartada», con lo que se vio en la nota
+    · sección o fecha sin certeza → «ilegible»: la máquina no la pudo leer y
+      le toca a una persona; sale en la lista de fotos sin leer del día
+    · el plan sin cupo, o cualquier otra falla → se queda «recibida» para
+      la siguiente corrida
+    """
+    estado = ("descartada" if resultado.get("no_es_reporte") else
+              "ilegible" if resultado.get("requiere_captura") else None)
+    with _cx() as cx:
+        if estado:
+            cx.execute("UPDATE alze.imagen SET estado=%s, nota=%s WHERE imagen_id=%s",
+                       (estado, (resultado.get("motivo") or "")[:300], imagen_id))
+        else:
+            cx.execute("UPDATE alze.imagen SET nota=%s WHERE imagen_id=%s",
+                       ((resultado.get("motivo") or "")[:300], imagen_id))
+    return estado or "recibida"
+
+
 def procesar_pendientes(limite=20, cliente=None):
-    """Interpreta las imágenes que el receptor dejó en estado 'recibida'."""
+    """
+    Interpreta las imágenes que el receptor dejó en estado 'recibida'. Si el
+    plan se queda sin cupo, el lote se detiene ahí: las demás esperan.
+    """
     with _cx() as cx:
         ids = [r["imagen_id"] for r in cx.execute(
             "SELECT imagen_id FROM alze.imagen WHERE estado='recibida' "
@@ -712,13 +1030,19 @@ def procesar_pendientes(limite=20, cliente=None):
     for iid in ids:
         r = interpretar(iid, cliente=cliente)
         if r.get("ok") or r.get("bloques"):
-            salida.append({**guardar(r), "imagen_id": iid,
+            g = guardar(r)
+            if g.get("ok"):
+                error = reprocesar(g["reporte_id"])
+                if error:
+                    g["aviso"] = f"Guardado, pero no se pudo normalizar: {error}"
+            salida.append({**g, "imagen_id": iid,
                            "costo_usd": r.get("costo_usd"), "segundos": r.get("segundos")})
         else:
-            salida.append({"ok": False, "imagen_id": iid, "motivo": r.get("motivo")})
-            with _cx() as cx:
-                cx.execute("UPDATE alze.imagen SET nota=%s WHERE imagen_id=%s",
-                           ((r.get("motivo") or "")[:300], iid))
+            estado = apartar(iid, r)
+            salida.append({"ok": False, "imagen_id": iid, "motivo": r.get("motivo"),
+                           "estado": estado, "segundos": r.get("segundos")})
+            if r.get("limite"):
+                break
     return salida
 
 
