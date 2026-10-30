@@ -30,14 +30,16 @@ FACTS = ("fact_produccion", "fact_existencia", "fact_alimento_caseta",
          "fact_alimento_silo", "fact_envases")
 
 
-def por_webhook(datos, jid="grupo-de-prueba@g.us"):
-    """Entra por donde entran de verdad: el webhook de Evolution."""
-    r = httpx.post(f"{BASE}/webhook/evolution", json={
+def por_webhook(datos, jid=None):
+    """Entra por donde entran de verdad: el webhook de Evolution, con su token y su grupo."""
+    from test_bloque_b4 import grupo, webhook
+    jid = jid or grupo()
+    r = webhook(json={
         "event": "messages.upsert", "instance": "ALZE BOT",
         "data": {"key": {"remoteJid": jid, "fromMe": False, "id": "B8"},
                  "pushName": "Encargado de prueba",
                  "message": {"imageMessage": {"mimetype": "image/jpeg"},
-                             "base64": base64.b64encode(datos).decode()}}}, timeout=30)
+                             "base64": base64.b64encode(datos).decode()}}})
     assert r.status_code == 200, r.text
     return r.json()
 

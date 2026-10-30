@@ -67,12 +67,13 @@ def test_un_dia_completo_de_la_foto_a_la_firma(dia_en_blanco):
 
     try:
         # ---- 1 · llega la foto por el webhook, como del grupo real ----
-        r = httpx.post(f"{BASE}/webhook/evolution", json={
+        from test_bloque_b4 import grupo, webhook
+        r = webhook(json={
             "event": "messages.upsert", "instance": "ALZE BOT",
-            "data": {"key": {"remoteJid": "grupo@g.us", "fromMe": False, "id": "PROC1"},
+            "data": {"key": {"remoteJid": grupo(), "fromMe": False, "id": "PROC1"},
                      "pushName": "Encargado de la prueba",
                      "message": {"imageMessage": {"mimetype": "image/jpeg"},
-                                 "base64": base64.b64encode(datos).decode()}}}, timeout=30)
+                                 "base64": base64.b64encode(datos).decode()}}})
         assert r.json()["accion"] == "guardada", "El receptor no aceptó la foto"
 
         with db() as cx:

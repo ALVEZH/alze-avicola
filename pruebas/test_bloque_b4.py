@@ -40,9 +40,32 @@ def huella_de(datos):
     return hashlib.sha256(datos).hexdigest()
 
 
-def payload(datos, jid="123@g.us", mid="MSG1"):
+def _config(clave):
+    with db() as cx:
+        r = cx.execute("SELECT valor FROM app.configuracion WHERE clave=%s", (clave,)).fetchone()
+    return r[0] if r else None
+
+
+def webhook(**kw):
+    """
+    Al receptor como lo llama Evolution: con su token, si hay uno configurado.
+    Sin esto, en cuanto el webhook se configuró de verdad (30-oct-2026) todas
+    estas pruebas empezaron a recibir 401 y a probar nada.
+    """
+    token = _config("evolution.webhook_token")
+    if token:
+        kw.setdefault("headers", {})["x-alze-token"] = token
+    return httpx.post(f"{BASE}/webhook/evolution", timeout=30, **kw)
+
+
+def grupo():
+    """El grupo del que se aceptan fotos; con el filtro puesto, uno inventado se ignora."""
+    return _config("evolution.grupo_jid") or "123@g.us"
+
+
+def payload(datos, jid=None, mid="MSG1"):
     return {"event": "messages.upsert", "instance": "ALZE BOT",
-            "data": {"key": {"remoteJid": jid, "fromMe": False, "id": mid},
+            "data": {"key": {"remoteJid": jid or grupo(), "fromMe": False, "id": mid},
                      "pushName": "Encargado S03",
                      "message": {"imageMessage": {"mimetype": "image/jpeg"},
                                  "base64": base64.b64encode(datos).decode()}}}
@@ -53,7 +76,7 @@ def test_el_webhook_guarda_la_imagen():
     datos = foto(b"webhook-1")
     limpiar(huella_de(datos))
     try:
-        r = httpx.post(f"{BASE}/webhook/evolution", json=payload(datos), timeout=30)
+        r = webhook(json=payload(datos))
         assert r.status_code == 200, r.text
         assert r.json()["accion"] == "guardada"
         with db() as cx:
@@ -71,8 +94,8 @@ def test_la_misma_foto_reenviada_no_se_duplica():
     datos = foto(b"duplicada")
     limpiar(huella_de(datos))
     try:
-        r1 = httpx.post(f"{BASE}/webhook/evolution", json=payload(datos, mid="A"), timeout=30)
-        r2 = httpx.post(f"{BASE}/webhook/evolution", json=payload(datos, mid="B"), timeout=30)
+        r1 = webhook(json=payload(datos, mid="A"))
+        r2 = webhook(json=payload(datos, mid="B"))
         assert r1.json()["accion"] == "guardada"
         assert r2.json()["accion"] == "duplicada"
         with db() as cx:
@@ -87,7 +110,7 @@ def test_el_original_queda_de_solo_lectura():
     datos = foto(b"inmutable")
     limpiar(huella_de(datos))
     try:
-        httpx.post(f"{BASE}/webhook/evolution", json=payload(datos), timeout=30)
+        webhook(json=payload(datos))
         with db() as cx:
             ruta = cx.execute("SELECT ruta FROM alze.imagen WHERE huella=%s",
                               (huella_de(datos),)).fetchone()[0]
@@ -102,8 +125,7 @@ def test_ignora_lo_que_no_es_del_grupo():
     datos = foto(b"privado")
     limpiar(huella_de(datos))
     try:
-        r = httpx.post(f"{BASE}/webhook/evolution",
-                       json=payload(datos, jid="5215512345678@s.whatsapp.net"), timeout=30)
+        r = webhook(json=payload(datos, jid="5215512345678@s.whatsapp.net"))
         assert r.json()["accion"] == "ignorado"
         with db() as cx:
             n = cx.execute("SELECT count(*) FROM alze.imagen WHERE huella=%s",
@@ -114,30 +136,27 @@ def test_ignora_lo_que_no_es_del_grupo():
 
 
 def test_ignora_mensajes_sin_imagen():
-    r = httpx.post(f"{BASE}/webhook/evolution", json={
+    r = webhook(json={
         "event": "messages.upsert",
-        "data": {"key": {"remoteJid": "123@g.us", "id": "X"},
-                 "message": {"conversation": "buenas tardes"}}}, timeout=30)
+        "data": {"key": {"remoteJid": grupo(), "id": "X"},
+                 "message": {"conversation": "buenas tardes"}}})
     assert r.json()["accion"] == "ignorado"
 
 
 def test_ignora_otros_eventos():
-    r = httpx.post(f"{BASE}/webhook/evolution",
-                   json={"event": "connection.update", "data": {}}, timeout=30)
+    r = webhook(json={"event": "connection.update", "data": {}})
     assert r.json()["accion"] == "ignorado"
 
 
 def test_un_cuerpo_ilegible_no_tumba_el_receptor():
-    r = httpx.post(f"{BASE}/webhook/evolution", content=b"esto no es json",
-                   headers={"content-type": "application/json"}, timeout=30)
+    r = webhook(content=b"esto no es json", headers={"content-type": "application/json"})
     assert r.status_code == 400
     assert httpx.get(f"{BASE}/salud", timeout=20).json()["ok"] is True
 
 
 def test_una_imagen_falsa_se_rechaza_con_aviso():
     """Un archivo que no es imagen no debe guardarse en silencio."""
-    r = httpx.post(f"{BASE}/webhook/evolution",
-                   json=payload(b"no soy una imagen" * 60), timeout=30)
+    r = webhook(json=payload(b"no soy una imagen" * 60))
     assert r.status_code == 202
     assert "imagen" in r.json()["motivo"].lower()
 
@@ -149,7 +168,7 @@ def test_el_webhook_deja_rastro_en_auditoria():
         with db() as cx:
             antes = cx.execute("SELECT count(*) FROM app.auditoria "
                                "WHERE entidad='webhook'").fetchone()[0]
-        httpx.post(f"{BASE}/webhook/evolution", json=payload(datos), timeout=30)
+        webhook(json=payload(datos))
         with db() as cx:
             despues = cx.execute("SELECT count(*) FROM app.auditoria "
                                  "WHERE entidad='webhook'").fetchone()[0]
@@ -159,8 +178,7 @@ def test_el_webhook_deja_rastro_en_auditoria():
 
 
 def test_actualiza_el_ultimo_contacto():
-    httpx.post(f"{BASE}/webhook/evolution",
-               json={"event": "connection.update", "data": {}}, timeout=30)
+    webhook(json={"event": "connection.update", "data": {}})
     with db() as cx:
         v = cx.execute("SELECT valor FROM app.configuracion "
                        "WHERE clave='evolution.ultimo_contacto'").fetchone()[0]
@@ -169,6 +187,10 @@ def test_actualiza_el_ultimo_contacto():
 
 # ==================================================================== token
 def test_con_token_configurado_se_exige():
+    # Se regresa el token que había. Antes se dejaba en NULL y, con el webhook
+    # ya configurado, correr la suite le quitaba el candado al receptor real
+    # (pasó el 30-oct-2026).
+    previo = _config("evolution.webhook_token")
     with db() as cx:
         cx.execute("""UPDATE app.configuracion SET valor='secreto-de-prueba'
                       WHERE clave='evolution.webhook_token'""")
@@ -183,8 +205,8 @@ def test_con_token_configurado_se_exige():
         limpiar(huella_de(datos))
     finally:
         with db() as cx:
-            cx.execute("UPDATE app.configuracion SET valor=NULL "
-                       "WHERE clave='evolution.webhook_token'")
+            cx.execute("UPDATE app.configuracion SET valor=%s "
+                       "WHERE clave='evolution.webhook_token'", (previo,))
 
 
 # ============================================================ carga manual

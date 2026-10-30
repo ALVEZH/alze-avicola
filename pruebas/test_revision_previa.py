@@ -145,6 +145,7 @@ def test_la_fecha_que_cuadra_pasa():
         limpiar_todo(huella)
 
 
+@pytest.mark.fecha_real
 def test_la_llegada_sale_del_nombre_y_si_no_de_cuando_entro():
     entro = datetime(2026, 10, 30, 22, 33, tzinfo=timezone.utc)
     llegada = interprete.fecha_de_llegada
@@ -157,6 +158,9 @@ def test_la_llegada_sale_del_nombre_y_si_no_de_cuando_entro():
         (date(2026, 10, 30), "llegada al sistema")
     assert llegada({"nombre_origen": "IMG-20261399-WA1.jpg", "recibida_en": entro})[0] == \
         date(2026, 10, 30), "Una fecha imposible en el nombre no se usa"
+    assert llegada({"origen": "webhook", "nombre_origen": "whatsapp-AC20261019FF",
+                    "recibida_en": entro})[0] == date(2026, 10, 30), \
+        "El id hexadecimal de un mensaje no es una fecha"
 
 
 def test_revisar_fecha():
