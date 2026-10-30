@@ -186,9 +186,12 @@ INSTRUCCION_REVISION = (
 
 INSTRUCCION = {
     "produccion": "Transcribe el bloque de PRODUCCIÓN: un renglón por caseta, con cajas y "
-                  "restos de cada tipo de huevo. Incluye el renglón TOTAL. El bloque derecho "
-                  "(YEMA, B1, EXTRA) suele venir corrido o ilegible: si no lo puedes alinear "
-                  "con certeza, devuelve null en esas columnas.",
+                  "restos de cada tipo de huevo. Incluye el renglón TOTAL. En el lado derecho "
+                  "(YEMA, B1, EXTRA, TOTAL y %) los números suelen quedar un poco más arriba o "
+                  "más abajo que la raya de su renglón: alinéalos por orden, la "
+                  "primera línea escrita de ese lado es la de la primera caseta escrita a la "
+                  "izquierda, la segunda la de la segunda, y así. Sólo si de plano no puedes "
+                  "decidir a qué renglón va un número, deja null en esa celda.",
     "existencia": "Transcribe el bloque de EXISTENCIA DE AVES. La edad viene como semana.día "
                   "(por ejemplo 76.6 = semana 76, día 6): transcríbela tal cual.",
     "alimento": "Transcribe el bloque de ALIMENTO. Marca es_silo = «si» en los renglones que "
@@ -558,6 +561,21 @@ def _con_llave(filas, llave):
     return salida
 
 
+# Lo que no es dato: la etiqueta, y las marcas que el modelo pone aunque el
+# renglón esté en blanco («no» es silo, tinta negra).
+NO_SON_DATO = {"es_silo", "tinta"}
+
+
+def _renglon_vacio(fila, llave):
+    """
+    El formato trae seis casetas impresas y la sección 9, por ejemplo, usa dos.
+    Los renglones en blanco salían como «caseta 3..6» y cada uno levantaba un
+    error falso de «no hay parvada con esa etiqueta» en la validación.
+    """
+    return all(_valor_para_comparar(v) is None for k, v in (fila or {}).items()
+               if k != llave and k not in NO_SON_DATO)
+
+
 def _comparar(a, b, llave):
     """
     Dos lecturas independientes. Donde coinciden, el valor entra con confianza
@@ -822,7 +840,7 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
                 for x in discrepancias:
                     x["bloque"] = bloque
                 resultado["discrepancias"].extend(discrepancias)
-        resultado["bloques"][bloque] = filas
+        resultado["bloques"][bloque] = [f for f in filas if f and not _renglon_vacio(f, llave)]
 
     return _cerrar(resultado, cliente, inicio)
 

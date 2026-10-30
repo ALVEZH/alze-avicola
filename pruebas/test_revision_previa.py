@@ -21,8 +21,8 @@ sys.path.insert(0, "/opt/avicola/app")
 import interprete  # noqa: E402
 import preparacion  # noqa: E402
 from test_bloque_a import db, usuarios_de_prueba  # noqa: E402,F401
-from test_bloque_b5 import (CABEZA, ClienteFalso, imagen_de_prueba, jpeg,  # noqa: E402
-                            limpiar_todo)
+from test_bloque_b5 import (CABEZA, FILAS, REPORTE, ClienteFalso,  # noqa: E402
+                            imagen_de_prueba, jpeg, limpiar_todo)
 
 
 def estado_de(iid):
@@ -236,3 +236,49 @@ def test_una_raya_en_el_papel_no_tumba_la_normalizacion():
     assert normalizador.a_piezas("1", "3+67", 360) == 1507
     assert normalizador.a_entero("-") is None
     assert normalizador.a_decimal(" — ") is None
+
+
+# ======================================================= renglones en blanco
+def test_un_renglon_en_blanco_no_es_una_caseta():
+    assert interprete._renglon_vacio({"caseta": "3", "blanco_cajas": None, "pct_prod": "—"},
+                                     "caseta")
+    assert interprete._renglon_vacio({"caseta": "4", "consumo": None, "es_silo": "no",
+                                      "tinta": "negra"}, "caseta")
+    assert not interprete._renglon_vacio({"caseta": "1", "blanco_cajas": "0"}, "caseta"), \
+        "Un cero escrito sí es dato"
+
+
+class ConCasetasEnBlanco(ClienteFalso):
+    def leer(self, imagen, instruccion, esquema):
+        datos, uso = super().leer(imagen, instruccion, esquema)
+        if "filas" in datos:
+            campos = list(datos["filas"][0])
+            datos["filas"].append({c: None for c in campos} | {campos[0]: "CASETA 5"})
+        return datos, uso
+
+
+def test_las_casetas_en_blanco_no_llegan_a_la_capa_cruda():
+    iid, huella = imagen_de_prueba(jpeg("en-blanco"))
+    try:
+        r = interprete.interpretar(iid, cliente=ConCasetasEnBlanco(), doble=True)
+        for bloque, filas in r["bloques"].items():
+            assert len(filas) == len(FILAS[bloque]), f"{bloque}: entró un renglón en blanco"
+    finally:
+        limpiar_todo(huella)
+
+
+# ================================================== las marcas de la lectura
+def test_normalizar_no_borra_las_celdas_en_duda():
+    """La hoja 26-10-18-S09 tenía 19 celdas en duda y la pantalla mostraba 0."""
+    iid, huella = imagen_de_prueba(jpeg("r5-se-queda"))
+    try:
+        r = interprete.interpretar(
+            iid, cliente=ClienteFalso(variar={"produccion": ("blanco_cajas", "71")}), doble=True)
+        assert interprete.guardar(r)["ok"] is True
+        assert interprete.reprocesar(REPORTE) is None
+        with db() as cx:
+            n = cx.execute("SELECT count(*) FROM alze.validacion WHERE reporte_id=%s "
+                           "AND regla='R5' AND NOT resuelta", (REPORTE,)).fetchone()[0]
+        assert n >= 1, "Normalizar borró las marcas de la doble lectura"
+    finally:
+        limpiar_todo(huella)
