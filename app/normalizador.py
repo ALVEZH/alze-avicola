@@ -188,7 +188,12 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
             comp[MAPA_FACT[t]] = a_piezas(f[f"{t}_cajas"], f[f"{t}_restos"], por_caja)
         comp["extra_piezas"] = a_piezas(f["extra_cajas"], f["extra_restos"], por_caja_extra)
 
-        declarado = a_piezas(f["total_cajas"], f["total_restos"], por_caja)
+        # El TOTAL sólo vale como declarado si trae sus cajas. Con las cajas en
+        # duda (null) y los restos leídos, a_piezas devolvía los puros restos:
+        # la caseta 1 de 26-10-18-S09 salía con 74 piezas en vez de ~81 mil, y
+        # su % de postura en 0.07. Sin cajas, manda la suma de los tipos.
+        declarado = (a_piezas(f["total_cajas"], f["total_restos"], por_caja)
+                     if _celda(f["total_cajas"]) not in (None, "") else None)
         suma_comp = sum(v for v in comp.values() if v)
         total = declarado if declarado is not None else suma_comp
         sin_desglosar = (total - suma_comp) if declarado is not None else 0
