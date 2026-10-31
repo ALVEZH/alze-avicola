@@ -195,7 +195,8 @@ INSTRUCCION = {
     "existencia": "Transcribe el bloque de EXISTENCIA DE AVES. La edad viene como semana.día "
                   "(por ejemplo 76.6 = semana 76, día 6): transcríbela tal cual.",
     "alimento": "Transcribe el bloque de ALIMENTO. Marca es_silo = «si» en los renglones que "
-                "tienen balance de alimento y cero aves, y anota si la tinta es roja o negra.",
+                "tienen balance de alimento y cero aves. En tinta escribe «roja» o «negra»; si el "
+                "renglón está en otro color (azul, por ejemplo), deja tinta en null.",
     "envases": "Transcribe el bloque de ENVASE: cajas, separadores, conos, cintas y tarimas. "
                "Se registran en fracciones (2 1/4): transcríbelas literales.",
 }
@@ -933,6 +934,10 @@ def _cerrar(resultado, cliente, inicio):
 
 
 # ================================================================== guardado
+# Lo único que acepta la base en `tinta` (raw_alimento_tinta_check). El color
+# sirve para reconocer un silo (en rojo); cualquier otro se guarda vacío.
+TINTAS = {"roja": "roja", "rojo": "roja", "negra": "negra", "negro": "negra"}
+
 MAPA_BLOQUE = {
     "produccion": ("alze.raw_produccion", "etiqueta_caseta", "caseta"),
     "existencia": ("alze.raw_existencia", "etiqueta_caseta", "caseta"),
@@ -958,7 +963,10 @@ def guardar(resultado: dict, procesado_por="interprete"):
         return {"ok": False, "motivo": "No se pudo leer la sección o la fecha del encabezado.",
                 "requiere_captura": True}
 
-    with _cx() as cx:
+    # Todo o nada: una conexión con transacción, no la de autocommit. El 31-oct
+    # una tinta «azul» tronó al insertar alimento y dejó 26-10-11-S05 con
+    # producción y existencia, sin alimento ni envases, y sin ligar a su foto.
+    with psycopg.connect(DSN, row_factory=dict_row) as cx:
         if not cx.execute("SELECT 1 FROM alze.dim_unidad WHERE unidad_id=%s", (seccion,)).fetchone():
             return {"ok": False, "motivo": f"La sección «{seccion}» no está en el catálogo."}
         try:
@@ -1011,7 +1019,7 @@ def guardar(resultado: dict, procesado_por="interprete"):
                    if str(f.get("caseta", "")).upper() != "TOTAL"]),
               procesado_por))
 
-        descartadas = set()
+        descartadas, ajustes = set(), []
         for bloque, filas in resultado["bloques"].items():
             tabla, col_etiqueta, campo_etiqueta = MAPA_BLOQUE[bloque]
             esquema_tabla, nombre_tabla = tabla.split(".")
@@ -1028,6 +1036,12 @@ def guardar(resultado: dict, procesado_por="interprete"):
                     continue
                 datos = {k: v for k, v in f.items()
                          if k != campo_etiqueta and k in reales}
+                if "tinta" in datos:
+                    tinta = TINTAS.get(str(datos["tinta"] or "").strip().lower())
+                    if datos["tinta"] is not None and tinta is None:
+                        ajustes.append(f"{bloque} · renglón {f.get(campo_etiqueta)}: tinta "
+                                       f"«{datos['tinta']}» no es roja ni negra; se dejó vacía")
+                    datos["tinta"] = tinta
                 descartadas |= {f"{bloque}.{k}" for k in f
                                 if k != campo_etiqueta and k not in reales}
                 columnas = ["reporte_id", "fila", col_etiqueta] + list(datos)
@@ -1053,6 +1067,7 @@ def guardar(resultado: dict, procesado_por="interprete"):
              json.dumps({"discrepancias": resultado.get("discrepancias", [])[:200],
                          "errores": resultado.get("errores", []),
                          "columnas_descartadas": sorted(descartadas),
+                         "ajustes": ajustes,
                          "preparacion": resultado.get("preparacion", {})})))
 
         for d in resultado.get("discrepancias", []):
@@ -1135,7 +1150,17 @@ def procesar_una(imagen_id, cliente=None, procesado_por="interprete"):
     """
     r = interpretar(imagen_id, cliente=cliente)
     if not r.get("detenida") and (r.get("ok") or r.get("bloques")):
-        g = guardar(r, procesado_por=procesado_por)
+        try:
+            g = guardar(r, procesado_por=procesado_por)
+        except Exception as exc:
+            # Sin esto, la foto seguía «recibida», la siguiente corrida la volvía
+            # a leer primero y volvía a tronar: tres corridas en la misma hoja.
+            motivo = f"No se pudo guardar la lectura: {str(exc).splitlines()[0][:200]}"
+            with _cx() as cx:
+                cx.execute("UPDATE alze.imagen SET estado='error', nota=%s WHERE imagen_id=%s",
+                           (motivo, imagen_id))
+            return {"ok": False, "imagen_id": imagen_id, "motivo": motivo, "estado": "error",
+                    "segundos": r.get("segundos"), "limite": False}, r
         if g.get("ok"):
             error = reprocesar(g["reporte_id"])
             if error:

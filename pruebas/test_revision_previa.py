@@ -402,3 +402,51 @@ def test_casetas_que_si_son_de_la_seccion_pasan():
     assert "S03" in interprete.revisar_casetas(
         "S03", {"existencia": [{"caseta": "7"}, {"caseta": "8"}, {"caseta": "1"}]}, 50)
     assert interprete.revisar_casetas("S03", {}, 50) is None, "Sin casetas no hay contra qué"
+
+
+# ======================================================== tinta y guardado
+class ConTintaAzul(ClienteFalso):
+    def leer(self, imagen, instruccion, esquema):
+        datos, uso = super().leer(imagen, instruccion, esquema)
+        for f in datos.get("filas", []):
+            if "tinta" in f:
+                f["tinta"] = "azul"
+        return datos, uso
+
+
+def test_una_tinta_azul_no_tumba_el_guardado():
+    """26-10-11-S05 trae el alimento en azul y la base sólo acepta roja o negra."""
+    iid, huella = imagen_de_prueba(jpeg("tinta-azul"))
+    try:
+        hecho, _ = interprete.procesar_una(iid, cliente=ConTintaAzul())
+        assert hecho["ok"] is True, hecho
+        with db() as cx:
+            tinta = cx.execute("SELECT tinta FROM alze.raw_alimento WHERE reporte_id=%s",
+                               (REPORTE,)).fetchone()[0]
+            ajustes = cx.execute("SELECT detalle->'ajustes' FROM alze.interpretacion "
+                                 "WHERE imagen_id=%s", (iid,)).fetchone()[0]
+        assert tinta is None
+        assert ajustes and "azul" in ajustes[0], "El cambio tiene que quedar anotado"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_si_guardar_truena_no_queda_nada_a_medias_y_el_lote_sigue(monkeypatch):
+    iid, huella = imagen_de_prueba(jpeg("guardar-truena"))
+    try:
+        mapa = dict(interprete.MAPA_BLOQUE)
+        mapa["envases"] = ("alze.tabla_que_no_existe", "etiqueta_envase", "envase")
+        monkeypatch.setattr(interprete, "MAPA_BLOQUE", mapa)
+        hecho, _ = interprete.procesar_una(iid, cliente=ClienteFalso())
+        assert hecho["ok"] is False and hecho["estado"] == "error"
+        assert "No se pudo guardar" in hecho["motivo"]
+        with db() as cx:
+            assert cx.execute("SELECT count(*) FROM alze.reporte WHERE reporte_id=%s",
+                              (REPORTE,)).fetchone()[0] == 0, "Quedó un reporte a medias"
+            assert cx.execute("SELECT count(*) FROM alze.raw_produccion WHERE reporte_id=%s",
+                              (REPORTE,)).fetchone()[0] == 0
+            assert cx.execute("SELECT estado FROM alze.imagen WHERE imagen_id=%s",
+                              (iid,)).fetchone()[0] == "error", \
+                "Debe salir de la fila: si sigue «recibida» se relee y truena otra vez"
+    finally:
+        limpiar_todo(huella)
