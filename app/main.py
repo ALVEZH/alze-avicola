@@ -1853,9 +1853,15 @@ async def ejecutar_tarea_ahora(tarea_id: str, request: Request,
 
 
 @app.post("/imagenes/{imagen_id}/interpretar")
-async def interpretar_una(imagen_id: int, request: Request,
-                          u=Depends(requiere("sistema.ejecutar"))):
-    """Una sola foto, en el momento. Sirve para probar antes de soltar el lote."""
+def interpretar_una(imagen_id: int, request: Request,
+                    u=Depends(requiere("sistema.ejecutar"))):
+    """
+    Una sola foto, en el momento. Sirve para probar antes de soltar el lote.
+
+    Es `def`, no `async def`, a propósito: la lectura tarda minutos y, dentro de
+    un `async def`, detenía el único proceso del sitio. El 31-oct, de 08:44 a
+    09:08 UTC, avicola.uaalze.com no contestó mientras se releían seis hojas.
+    """
     import interprete
     guardado, resultado = interprete.procesar_una(imagen_id, procesado_por=u["usuario"])
     if "estado" in guardado:          # no se guardó: se apartó o quedó en espera

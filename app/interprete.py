@@ -698,7 +698,8 @@ def revisar_fecha(fecha_txt, llegada, dias_max):
 INSTRUCCION_ENCABEZADO = (
     "Lee el encabezado: sección, fecha y firmas. La sección es el número escrito a mano "
     "encima de la palabra impresa SECCIÓN, arriba a la derecha (por ejemplo 9 → S09). A "
-    "veces es un solo trazo: una raya vertical, con o sin una rayita abajo, es un 1 (S01). "
+    "veces es un solo trazo: una raya vertical, con o sin una rayita abajo, es un 1 (S01); "
+    "cuenta los trazos, porque dos rayas juntas son 11 (S11). "
     "Puede venir medio cortado por la orilla de la foto. La fecha se escribe a mano como "
     "día, mes y año (18-oct-26, 18/10/26): devuélvela como AAAA-MM-DD.")
 
@@ -733,6 +734,10 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
             minimo_censo = int(config(cx, "captura.casetas_en_censo_pct", "50"))
         except ValueError:
             minimo_censo = 50
+        try:
+            holgura_capacidad = int(config(cx, "captura.capacidad_holgura_pct", "10"))
+        except ValueError:
+            holgura_capacidad = 10
         zona = config(cx, "sistema.zona_horaria", "America/Mexico_City")
 
     if cliente is None:
@@ -882,7 +887,8 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         resultado["bloques"][bloque] = [f for f in filas if f and not _renglon_vacio(f, llave)]
 
     if not simulado and not resultado["parcial"]:
-        problema = revisar_casetas(cabeza["seccion"], resultado["bloques"], minimo_censo)
+        problema = revisar_casetas(cabeza["seccion"], resultado["bloques"], minimo_censo,
+                                   holgura_capacidad)
         if problema:
             return detener(f"Sección dudosa: {problema}. Se aparta para captura a mano.",
                            requiere_captura=True, seccion_dudosa=True)
@@ -890,7 +896,7 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
     return _cerrar(resultado, cliente, inicio)
 
 
-def revisar_casetas(seccion, bloques, minimo_pct):
+def revisar_casetas(seccion, bloques, minimo_pct, holgura_pct=10):
     """
     ¿Las casetas de la hoja son de la sección que se leyó? Devuelve None, o el
     motivo si no.
@@ -903,6 +909,11 @@ def revisar_casetas(seccion, bloques, minimo_pct):
     No adivina la sección buena: sólo aparta la hoja. El censo tampoco está
     completo (S06 trae 9 casetas en el papel y 6 en el censo), por eso basta
     con que cuadre `minimo_pct` por ciento de las casetas.
+
+    Las etiquetas no bastan cuando una sección tiene las casetas de otra: la
+    1439 es de S11 (una caseta, 107,296 aves) y se leyó «1»; S01 también tiene
+    caseta 1, pero en ella caben 30,000. Por eso también se carean las aves de
+    cada caseta contra su capacidad en el catálogo, con `holgura_pct` de margen.
     """
     from normalizador import etiqueta_caseta
     hoja = {f.get("caseta") for b in ("produccion", "existencia") for f in bloques.get(b, [])
@@ -910,16 +921,25 @@ def revisar_casetas(seccion, bloques, minimo_pct):
     if not hoja:
         return None
     with _cx() as cx:
-        censo = {etiqueta_caseta(r["etiqueta_reporte"]) for r in cx.execute(
-            """SELECT p.etiqueta_reporte FROM alze.parvada p
+        filas = cx.execute(
+            """SELECT p.etiqueta_reporte, c.capacidad_aves FROM alze.parvada p
                JOIN alze.dim_caseta c ON c.caseta_id = p.caseta_id
-               WHERE c.unidad_id = %s""", (seccion,)).fetchall()}
+               WHERE c.unidad_id = %s""", (seccion,)).fetchall()
+    capacidad = {etiqueta_caseta(r["etiqueta_reporte"]): r["capacidad_aves"] for r in filas}
+    censo = set(capacidad)
     if not censo:
         return None          # sección sin censo: no hay contra qué carear
     dentro = hoja & censo
     if len(dentro) * 100 < minimo_pct * len(hoja):
         return (f"la hoja trae las casetas {', '.join(sorted(hoja))} y el censo de {seccion} "
                 f"sólo tiene {', '.join(sorted(censo))}")
+    from normalizador import a_entero
+    for f in bloques.get("existencia", []):
+        tope = capacidad.get(f.get("caseta"))
+        aves = a_entero(f.get("ex_final")) or a_entero(f.get("ex_inicial"))
+        if tope and aves and aves * 100 > tope * (100 + holgura_pct):
+            return (f"la caseta {f['caseta']} trae {aves:,} aves y en {seccion} caben "
+                    f"{tope:,}")
     return None
 
 
@@ -988,6 +1008,17 @@ def guardar(resultado: dict, procesado_por="interprete"):
         if previo and previo["estado"] == "validado":
             return {"ok": False, "motivo": f"El reporte {reporte_id} ya está validado: "
                                            "no se sobrescribe."}
+        # Otra foto ya es ese reporte: o es la misma hoja reenviada, o a una de
+        # las dos se le leyó mal la sección o la fecha. Se aparta en vez de
+        # pisar: el 31-oct la 1439 (S11 leída S01) pisó a la 1438 (S01 del 13-oct).
+        otra = cx.execute("""SELECT imagen_id FROM alze.imagen
+                             WHERE reporte_id=%s AND imagen_id<>%s LIMIT 1""",
+                          (reporte_id, resultado["imagen_id"])).fetchone()
+        if otra:
+            return {"ok": False, "requiere_captura": True,
+                    "motivo": f"Ya hay un reporte {reporte_id} con la foto {otra['imagen_id']}: "
+                              "o es la misma hoja reenviada, o a una se le leyó mal la "
+                              "sección o la fecha. Se aparta para revisión a mano."}
 
         # Nombre canónico AA-MM-DD-SECCION. Se COPIA, no se mueve: el original
         # es el respaldo de cualquier cifra que después aparezca en un reporte,
@@ -1180,8 +1211,13 @@ def procesar_una(imagen_id, cliente=None, procesado_por="interprete"):
             error = reprocesar(g["reporte_id"])
             if error:
                 g["aviso"] = f"Guardado, pero no se pudo normalizar: {error}"
-        return {**g, "imagen_id": imagen_id, "costo_usd": r.get("costo_usd"),
-                "segundos": r.get("segundos")}, r
+            return {**g, "imagen_id": imagen_id, "costo_usd": r.get("costo_usd"),
+                    "segundos": r.get("segundos")}, r
+        # No se guardó (reporte firmado, ya tomado por otra foto, sección fuera
+        # del catálogo): si se quedara «recibida» se releería en cada corrida.
+        estado = apartar(imagen_id, {**g, "requiere_captura": True})
+        return {**g, "imagen_id": imagen_id, "estado": estado,
+                "segundos": r.get("segundos"), "limite": False}, r
     estado = apartar(imagen_id, r)
     return {"ok": False, "imagen_id": imagen_id, "motivo": r.get("motivo"), "estado": estado,
             "segundos": r.get("segundos"), "limite": bool(r.get("limite"))}, r

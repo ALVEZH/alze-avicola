@@ -474,3 +474,46 @@ def test_un_porcentaje_sin_punto_no_tumba_la_normalizacion():
         assert dec is None
     finally:
         limpiar_todo(huella)
+
+
+# ================================================ capacidad y reporte tomado
+class ConMuchasAves(ClienteFalso):
+    """Una hoja de una sección grande (S11, 107 mil aves en la caseta 1) leída como S03."""
+
+    def leer(self, imagen, instruccion, esquema):
+        datos, uso = super().leer(imagen, instruccion, esquema)
+        for f in datos.get("filas", []):
+            if "ex_final" in f:
+                f["ex_inicial"], f["ex_final"] = "107329", "107296"
+        return datos, uso
+
+
+def test_una_caseta_con_mas_aves_de_las_que_caben_se_aparta():
+    iid, huella = imagen_de_prueba(jpeg("muchas-aves"))
+    try:
+        hecho, r = interprete.procesar_una(iid, cliente=ConMuchasAves())
+        assert r.get("seccion_dudosa") is True, r.get("motivo")
+        assert "107,296" in r["motivo"] and "caben" in r["motivo"]
+        assert hecho["estado"] == "ilegible"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_otra_foto_del_mismo_reporte_no_lo_pisa():
+    """1439 (S11 leída S01) pisó a 1438 (S01 del 13-oct): la segunda se aparta."""
+    # Las dos se suben ANTES de leer: imagen_de_prueba limpia el reporte de prueba
+    # al empezar, y subir la segunda después borraría lo que guardó la primera.
+    iid1, huella1 = imagen_de_prueba(jpeg("primera-foto"))
+    iid2, huella2 = imagen_de_prueba(jpeg("segunda-foto"), nombre="otra.jpg")
+    try:
+        assert interprete.procesar_una(iid1, cliente=ClienteFalso())[0]["ok"] is True
+        hecho, _ = interprete.procesar_una(iid2, cliente=ClienteFalso())
+        assert hecho["ok"] is False and hecho["estado"] == "ilegible"
+        assert f"foto {iid1}" in hecho["motivo"]
+        with db() as cx:
+            ligada = cx.execute("SELECT imagen_id FROM alze.imagen WHERE reporte_id=%s",
+                                (REPORTE,)).fetchall()
+        assert [x[0] for x in ligada] == [iid1], "El reporte cambió de foto"
+    finally:
+        limpiar_todo(huella2)
+        limpiar_todo(huella1)
