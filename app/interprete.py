@@ -78,7 +78,7 @@ def solo_suscripcion():
 
 
 # ============================================================== preparación
-def preparar_imagen(ruta: str, lado_max: int = LADO_MAX) -> tuple[bytes, dict]:
+def preparar_imagen(ruta: str, lado_max: int = LADO_MAX, recortar: bool = True) -> tuple[bytes, dict]:
     """
     Endereza, recorta y ajusta la foto antes de mandarla a leer.
 
@@ -88,7 +88,7 @@ def preparar_imagen(ruta: str, lado_max: int = LADO_MAX) -> tuple[bytes, dict]:
     """
     try:
         import preparacion
-        return preparacion.preparar(ruta, lado_max=lado_max)
+        return preparacion.preparar(ruta, lado_max=lado_max, recortar=recortar)
     except ImportError:
         return open(ruta, "rb").read(), {"preparada": False,
                                          "motivo": "falta el módulo de preparación"}
@@ -738,6 +738,7 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
             holgura_capacidad = int(config(cx, "captura.capacidad_holgura_pct", "10"))
         except ValueError:
             holgura_capacidad = 10
+        recortar = config(cx, "captura.recortar_hoja", "false") == "true"
         zona = config(cx, "sistema.zona_horaria", "America/Mexico_City")
 
     if cliente is None:
@@ -755,7 +756,7 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
             return {"ok": False, "motivo": "Falta instalar el SDK del modelo en el servidor."}
         resultado_fuente = fuente
 
-    datos, notas = preparar_imagen(img["ruta"])
+    datos, notas = preparar_imagen(img["ruta"], recortar=recortar)
     # `bloques` permite pedir uno solo. Sirve para probar sin pagar los cinco.
     pedidos = [b for b in CAMPOS if not bloques or b in bloques]
     simulado = getattr(cliente, "simulado", False)
@@ -818,7 +819,14 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         if parar:
             return parar
         lecturas_enc.append(cabeza)
+    llegada, de_donde = fecha_de_llegada(img, zona) if not simulado else (None, None)
     if len(lecturas_enc) == 2:
+        # Una fecha imposible para el día de la foto tampoco es una lectura: en
+        # 1463 y 1464 una lectura dio 2026-10-15 y la otra 2025-10-15. Se trata
+        # como si no hubiera leído, y entra a la repetición de abajo.
+        for l in lecturas_enc:
+            if l.get("fecha") and revisar_fecha(l["fecha"], llegada, dias_max):
+                l["fecha_descartada"], l["fecha"] = l["fecha"], None
         # Una lectura que NO alcanzó a leer la sección o la fecha (null) no
         # contradice a la otra: no leyó. Se repite esa sola, una vez, y se vuelve
         # a exigir que dos lecturas independientes digan lo mismo. La hoja 1408
@@ -843,10 +851,13 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         cabeza = lecturas_enc[0]
     resultado["encabezado"] = cabeza
     if not cabeza.get("seccion") or not cabeza.get("fecha"):
-        return detener("No se pudo leer la sección o la fecha del encabezado. Se aparta para "
-                       "captura a mano.", requiere_captura=True)
+        falta = [c for c in ("seccion", "fecha") if not cabeza.get(c)]
+        descartadas = [l["fecha_descartada"] for l in lecturas_enc if l.get("fecha_descartada")]
+        extra = (f" (se leyó {', '.join(descartadas)}, que no cuadra con el día de la foto)"
+                 if descartadas and "fecha" in falta else "")
+        return detener(f"No se pudo leer {' ni '.join(falta)} del encabezado{extra}. Se aparta "
+                       "para captura a mano.", requiere_captura=True)
     if not simulado:
-        llegada, de_donde = fecha_de_llegada(img, zona)
         problema = revisar_fecha(cabeza["fecha"], llegada, dias_max)
         if problema:
             return detener(f"Fecha dudosa: {problema} (fecha de la foto tomada del {de_donde}). "

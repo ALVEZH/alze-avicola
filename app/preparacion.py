@@ -159,7 +159,7 @@ def reducir(datos, lado):
         return datos
 
 
-def preparar(ruta, lado_max=2576):
+def preparar(ruta, lado_max=2576, recortar=True):
     """
     El camino completo. Devuelve (jpeg, notas).
 
@@ -179,7 +179,11 @@ def preparar(ruta, lado_max=2576):
         if im.mode != "RGB":
             im = im.convert("RGB")
 
-        for paso, fn in (("orientar", orientar), ("recortar", recortar_papel)):
+        # El recorte se puede apagar: con papeles encimados o fondo claro cortaba
+        # la parte de arriba de la hoja, y con ella la sección y la fecha (31-oct,
+        # hoja 1444: «se quitó 34% de la foto», encabezado incluido).
+        pasos = [("orientar", orientar)] + ([("recortar", recortar_papel)] if recortar else [])
+        for paso, fn in pasos:
             try:
                 im, nota = fn(im)
                 notas["pasos"].append(f"{paso}: {nota}")
