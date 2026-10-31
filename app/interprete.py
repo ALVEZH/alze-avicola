@@ -526,13 +526,15 @@ def _llave_renglon(valor, llave):
     En la hoja del 18-oct-2026 una lectura nombró los renglones «1..6» y la
     otra «CASETA 1..6»: ningún renglón empató y la producción entera se fue
     a null por «no coincidir». Las dos decían lo mismo. Sólo se quita la
-    palabra CASETA: «C1», «2R» o «4.1» son etiquetas reales del censo.
+    palabra CASETA o CAS. antes de un número: «C1», «2R» o «4.1» son
+    etiquetas reales del censo.
     """
     if valor is None:
         return None
     t = _sin_acentos(re.sub(r"\s+", " ", str(valor)).strip().upper())
     if llave == "caseta":
-        t = re.sub(r"^CASETA\s*", "", t).strip()
+        from normalizador import etiqueta_caseta   # una sola regla para leer y para normalizar
+        t = etiqueta_caseta(t)
     return t or None
 
 
