@@ -248,6 +248,13 @@ def test_un_renglon_en_blanco_no_es_una_caseta():
         "Un cero escrito sí es dato"
 
 
+def test_un_renglon_en_blanco_que_solo_vio_una_lectura_no_es_duda():
+    vacio = {"caseta": "CASETA 5", "blanco_cajas": None, "pct_prod": None}
+    filas, dif = interprete._comparar([{"caseta": "1", "blanco_cajas": "9"}, vacio],
+                                      [{"caseta": "1", "blanco_cajas": "9"}], "caseta")
+    assert dif == [] and len(filas) == 1
+
+
 class ConCasetasEnBlanco(ClienteFalso):
     def leer(self, imagen, instruccion, esquema):
         datos, uso = super().leer(imagen, instruccion, esquema)

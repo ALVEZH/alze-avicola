@@ -548,10 +548,15 @@ def _valor_para_comparar(v):
 
 
 def _con_llave(filas, llave):
-    """Renglones con su llave normalizada. Una llave repetida se numera, no se pisa."""
+    """
+    Renglones con su llave normalizada. Una llave repetida se numera, no se
+    pisa. Los renglones en blanco se quitan ANTES de comparar: si una lectura
+    devolvía las casetas 3..6 vacías y la otra no, cada una salía como
+    «renglón completo» en duda.
+    """
     salida, vistas = [], {}
     for f in filas or []:
-        if not isinstance(f, dict):
+        if not isinstance(f, dict) or _renglon_vacio(f, llave):
             continue
         k = _llave_renglon(f.get(llave), llave)
         vistas[k] = vistas.get(k, 0) + 1
