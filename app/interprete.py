@@ -691,10 +691,16 @@ def revisar_fecha(fecha_txt, llegada, dias_max):
     return None
 
 
+# La sección 1 se escribe como un solo trazo —una raya vertical con una rayita
+# abajo— y el modelo no la tomaba por número: cinco hojas de S01 se apartaron
+# como ilegibles la primera noche (1425, 1432, 1438, 1439, 1441). Si se lee mal,
+# la revisión contra el censo de casetas sigue apartando la hoja.
 INSTRUCCION_ENCABEZADO = (
     "Lee el encabezado: sección, fecha y firmas. La sección es el número escrito a mano "
-    "arriba a la derecha (por ejemplo 9 → S09). La fecha se escribe a mano como día, mes "
-    "y año (18-oct-26, 18/10/26): devuélvela como AAAA-MM-DD.")
+    "encima de la palabra impresa SECCIÓN, arriba a la derecha (por ejemplo 9 → S09). A "
+    "veces es un solo trazo: una raya vertical, con o sin una rayita abajo, es un 1 (S01). "
+    "Puede venir medio cortado por la orilla de la foto. La fecha se escribe a mano como "
+    "día, mes y año (18-oct-26, 18/10/26): devuélvela como AAAA-MM-DD.")
 
 
 def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
