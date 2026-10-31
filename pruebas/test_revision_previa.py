@@ -457,3 +457,20 @@ def test_una_celda_que_no_es_numero_no_tumba_la_normalizacion():
     assert normalizador.a_piezas("148", "L-234 CH-242", 360) is None
     assert normalizador.a_piezas("abc", None, 360) is None
     assert normalizador.a_piezas("148", "12", 360) == 148 * 360 + 12
+
+
+def test_un_porcentaje_sin_punto_no_tumba_la_normalizacion():
+    """S09 del 10-oct escribe «7492» por 74.92: no cabía en numeric(5,2) y tronaba el reporte."""
+    iid, huella = imagen_de_prueba(jpeg("pct-sin-punto"))
+    try:
+        r = interprete.interpretar(
+            iid, cliente=ClienteFalso(variar={"produccion": ("pct_prod", "8840")}), doble=False)
+        r["bloques"]["produccion"][0]["pct_prod"] = "8840"
+        assert interprete.guardar(r)["ok"] is True
+        assert interprete.reprocesar(REPORTE) is None, "La normalización tronó"
+        with db() as cx:
+            dec = cx.execute("SELECT pct_prod_declarado FROM alze.fact_produccion "
+                             "WHERE reporte_id=%s AND vigente", (REPORTE,)).fetchone()[0]
+        assert dec is None
+    finally:
+        limpiar_todo(huella)
