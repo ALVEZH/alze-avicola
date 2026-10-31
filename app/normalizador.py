@@ -226,7 +226,14 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
 
         aves_fin = aves.get(etiqueta)
         pct_calc = round(total / aves_fin * 100, 2) if (aves_fin and total) else None
+        if pct_calc is not None and pct_calc >= 1000:
+            pct_calc = None          # aves imposibles: no cabe en numeric(5,2) ni dice nada
+        # Un % de postura declarado fuera de 0–100 no es un %: la hoja S09 del
+        # 10-oct lo escribe sin punto («7492» por 74.92) y tronaba la columna
+        # numeric(5,2) con todo el reporte. Se deja vacío; el calculado manda.
         pct_dec = a_decimal(f["pct_prod"])
+        if pct_dec is not None and not 0 <= pct_dec <= 100:
+            pct_dec = None
 
         cx.execute(f"""
             INSERT INTO alze.fact_produccion
