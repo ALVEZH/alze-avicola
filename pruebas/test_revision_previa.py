@@ -306,3 +306,28 @@ def test_un_total_sin_cajas_no_se_toma_como_el_total():
         assert total == 6501, f"Se tomó {total} como total de la caseta"
     finally:
         limpiar_todo(huella)
+
+
+def test_una_lectura_que_no_leyo_la_fecha_se_repite_una_vez():
+    """Hoja 1408: una lectura dio 2026-10-08 y la otra null; no se contradicen, una no leyó."""
+    iid, huella = imagen_de_prueba(jpeg("fecha-sin-leer"))
+    try:
+        cliente = ClienteFalso(cabezas=[dict(CABEZA), {**CABEZA, "fecha": None}, dict(CABEZA)])
+        r = interprete.interpretar(iid, cliente=cliente, doble=True)
+        assert r["ok"] is True and r.get("encabezado_repetido") is True
+        assert r["encabezado"]["fecha"] == CABEZA["fecha"]
+        assert len(cliente.llamadas) == 12, "Revisión + 3 encabezados + 4 bloques × 2"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_si_al_repetir_dice_otra_fecha_se_aparta():
+    iid, huella = imagen_de_prueba(jpeg("fecha-repetida-distinta"))
+    try:
+        cliente = ClienteFalso(cabezas=[dict(CABEZA), {**CABEZA, "fecha": None},
+                                        {**CABEZA, "fecha": "2026-01-03"}])
+        r = interprete.interpretar(iid, cliente=cliente, doble=True)
+        assert r["ok"] is False and r.get("requiere_captura") is True
+        assert len(cliente.llamadas) == 4, "Con la fecha en duda no se leen los bloques"
+    finally:
+        limpiar_todo(huella)

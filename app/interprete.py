@@ -782,17 +782,36 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
             notas.setdefault("pasos", []).append(f"revisión: {nota}")
 
     # ---- encabezado ----
-    lecturas_enc = []
-    for _ in range(2 if doble else 1):
+    def leer_encabezado():
         enc, error = _con_reintento(lambda: cliente.leer(
             datos, INSTRUCCION_ENCABEZADO, ESQUEMA_ENCABEZADO))
         if error:
-            return fallo("encabezado", error) or detener(f"No se pudo leer el encabezado: {error}")
+            return None, (fallo("encabezado", error)
+                          or detener(f"No se pudo leer el encabezado: {error}"))
         cabeza, uso = enc
         acumular(uso)
-        cabeza = {**cabeza, "seccion": _normalizar_seccion(cabeza.get("seccion"))}
+        return {**cabeza, "seccion": _normalizar_seccion(cabeza.get("seccion"))}, None
+
+    lecturas_enc = []
+    for _ in range(2 if doble else 1):
+        cabeza, parar = leer_encabezado()
+        if parar:
+            return parar
         lecturas_enc.append(cabeza)
     if len(lecturas_enc) == 2:
+        # Una lectura que NO alcanzó a leer la sección o la fecha (null) no
+        # contradice a la otra: no leyó. Se repite esa sola, una vez, y se vuelve
+        # a exigir que dos lecturas independientes digan lo mismo. La hoja 1408
+        # (S06 del 8-oct, fecha chica en la esquina) se apartaba por un «None».
+        sin_leer = [i for i, l in enumerate(lecturas_enc)
+                    if any(l.get(c) is None and lecturas_enc[1 - i].get(c) is not None
+                           for c in ("seccion", "fecha"))]
+        if len(sin_leer) == 1:
+            otra, parar = leer_encabezado()
+            if parar:
+                return parar
+            lecturas_enc[sin_leer[0]] = otra
+            resultado["encabezado_repetido"] = True
         cabeza, dudas = _comparar_encabezado(*lecturas_enc)
         if dudas:
             resultado["encabezado"] = cabeza
