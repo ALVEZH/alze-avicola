@@ -343,3 +343,35 @@ def test_la_etiqueta_y_la_edad_como_las_escribe_s08():
     assert normalizador.etiqueta_caseta("TOTAL") == "TOTAL"
     assert normalizador.partir_edad("30+1") == (30, 1)
     assert normalizador.partir_edad("76.6") == (76, 6)
+
+
+# ========================================================= sección vs censo
+class ConOtrasCasetas(ClienteFalso):
+    """Una hoja de otra sección: casetas que S03 no tiene."""
+
+    def leer(self, imagen, instruccion, esquema):
+        datos, uso = super().leer(imagen, instruccion, esquema)
+        for f in datos.get("filas", []):
+            if f.get("caseta") == "1":
+                f["caseta"] = "CASETA 7"
+        return datos, uso
+
+
+def test_una_hoja_con_casetas_de_otra_seccion_se_aparta():
+    """1410: era S04 y se leyó S09; sus casetas no son las de S09."""
+    iid, huella = imagen_de_prueba(jpeg("otra-seccion"))
+    try:
+        r = interprete.interpretar(iid, cliente=ConOtrasCasetas(), doble=False)
+        assert r["ok"] is False and r.get("seccion_dudosa") is True
+        assert "S03" in r["motivo"] and "7" in r["motivo"]
+        assert interprete.apartar(iid, r) == "ilegible"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_casetas_que_si_son_de_la_seccion_pasan():
+    assert interprete.revisar_casetas(
+        "S03", {"produccion": [{"caseta": "1"}, {"caseta": "TOTAL"}]}, 50) is None
+    assert "S03" in interprete.revisar_casetas(
+        "S03", {"existencia": [{"caseta": "7"}, {"caseta": "8"}, {"caseta": "1"}]}, 50)
+    assert interprete.revisar_casetas("S03", {}, 50) is None, "Sin casetas no hay contra qué"
