@@ -71,11 +71,24 @@ def a_piezas(cajas, restos, por_caja):
     return total + int(float(r))
 
 
+# «CASETA 1», «Caseta 1», «CAS. 1», «Cas 1» son la caseta 1 del censo. Sólo se
+# quita la palabra cuando le sigue un número: «C1», «2R» o «D2» son etiquetas
+# reales y se quedan como están. La hoja 26-10-08-S08 escribe «CAS. 1» y sus
+# tres casetas se quedaban sin parvada, fuera de toda tabla.
+PREFIJO_CASETA = re.compile(r"^CAS(?:ETA)?\.?\s*(?=\d)", re.IGNORECASE)
+
+
+def etiqueta_caseta(etiqueta):
+    """La etiqueta del papel tal como la nombra el censo (`parvada.etiqueta_reporte`)."""
+    t = re.sub(r"\s+", " ", str(etiqueta or "")).strip()
+    return PREFIJO_CASETA.sub("", t).strip()
+
+
 def partir_edad(txt):
-    """'76.6' -> (76, 6). El dia va de 0 a 6."""
+    """'76.6' -> (76, 6). El dia va de 0 a 6. '30+1' también: así la escribe S08."""
     if not txt:
         return None, None
-    m = re.match(r"^\s*(\d+)(?:[.,](\d))?\s*$", str(txt))
+    m = re.match(r"^\s*(\d+)(?:\s*[.,+]\s*(\d))?\s*$", str(txt))
     if not m:
         return None, None
     semana = int(m.group(1))
@@ -146,7 +159,7 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
     aves = {}
     for f in cx.execute("SELECT * FROM alze.raw_existencia WHERE reporte_id=%s ORDER BY fila",
                         (reporte_id,)).fetchall():
-        etiqueta = (f["etiqueta_caseta"] or "").strip()
+        etiqueta = etiqueta_caseta(f["etiqueta_caseta"])
         if not etiqueta or etiqueta.upper() == "TOTAL":
             continue
         pid, motivo = resolver_parvada(cx, unidad, etiqueta, fecha)
@@ -175,7 +188,7 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
     # ---- produccion ----
     for f in cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s ORDER BY fila",
                         (reporte_id,)).fetchall():
-        etiqueta = (f["etiqueta_caseta"] or "").strip()
+        etiqueta = etiqueta_caseta(f["etiqueta_caseta"])
         if not etiqueta or etiqueta.upper() == "TOTAL":
             continue
         pid, motivo = resolver_parvada(cx, unidad, etiqueta, fecha)
@@ -221,7 +234,7 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
     consumo_caseta: dict[str, float] = {}
     for f in cx.execute("SELECT * FROM alze.raw_alimento WHERE reporte_id=%s ORDER BY fila",
                         (reporte_id,)).fetchall():
-        etiqueta = (f["etiqueta_caseta"] or "").strip()
+        etiqueta = etiqueta_caseta(f["etiqueta_caseta"])
         if not etiqueta or etiqueta.upper() == "TOTAL":
             continue
         es_silo = (f["es_silo"] or "").lower() in ("si", "sí", "true", "1")

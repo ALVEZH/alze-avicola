@@ -198,6 +198,8 @@ def test_las_etiquetas_reales_del_censo_no_se_mutilan():
     for etiqueta in ("C1", "2R", "4.1", "D2"):
         assert interprete._llave_renglon(etiqueta, "caseta") == etiqueta
     assert interprete._llave_renglon("Caseta 2R", "caseta") == "2R"
+    assert interprete._llave_renglon("CAS. 1", "caseta") == "1", "Así la escribe S08"
+    assert interprete._llave_renglon("Cas 4.1", "caseta") == "4.1"
     assert interprete._llave_renglon("Caja", "envase") == "CAJA", "En envases no se quita nada"
 
 
@@ -331,3 +333,13 @@ def test_si_al_repetir_dice_otra_fecha_se_aparta():
         assert len(cliente.llamadas) == 4, "Con la fecha en duda no se leen los bloques"
     finally:
         limpiar_todo(huella)
+
+
+def test_la_etiqueta_y_la_edad_como_las_escribe_s08():
+    import normalizador
+    assert normalizador.etiqueta_caseta("CAS. 1") == "1"
+    assert normalizador.etiqueta_caseta(" caseta  5 ") == "5"
+    assert normalizador.etiqueta_caseta("C1") == "C1", "Una etiqueta real del censo no se toca"
+    assert normalizador.etiqueta_caseta("TOTAL") == "TOTAL"
+    assert normalizador.partir_edad("30+1") == (30, 1)
+    assert normalizador.partir_edad("76.6") == (76, 6)
