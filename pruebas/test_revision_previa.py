@@ -517,3 +517,33 @@ def test_otra_foto_del_mismo_reporte_no_lo_pisa():
     finally:
         limpiar_todo(huella2)
         limpiar_todo(huella1)
+
+
+# ========================================================== recorte y año
+def test_sin_recorte_la_foto_se_manda_completa():
+    from PIL import Image
+    ruta = "/tmp/prueba_sin_recorte.jpg"
+    im = Image.new("RGB", (900, 1200), (40, 40, 40))
+    im.paste((255, 255, 255), (100, 400, 800, 1100))     # hoja clara sobre fondo oscuro
+    im.save(ruta)
+    try:
+        _, con = interprete.preparar_imagen(ruta, recortar=True)
+        _, sin = interprete.preparar_imagen(ruta, recortar=False)
+        assert any(p.startswith("recortar") for p in con["pasos"])
+        assert not any(p.startswith("recortar") for p in sin["pasos"]), "Recortó con el recorte apagado"
+    finally:
+        import os
+        os.remove(ruta)
+
+
+@pytest.mark.fecha_real
+def test_un_anio_imposible_cuenta_como_no_leido_y_se_repite():
+    """1463/1464: una lectura dio 2026-10-15 y la otra 2025-10-15."""
+    iid, huella = imagen_de_prueba(jpeg("anio-imposible"), nombre="IMG-20260103-WA0001.jpg")
+    try:
+        cliente = ClienteFalso(cabezas=[dict(CABEZA), {**CABEZA, "fecha": "2025-01-02"}, dict(CABEZA)])
+        r = interprete.interpretar(iid, cliente=cliente, doble=True)
+        assert r["ok"] is True and r.get("encabezado_repetido") is True, r.get("motivo")
+        assert r["encabezado"]["fecha"] == CABEZA["fecha"]
+    finally:
+        limpiar_todo(huella)
