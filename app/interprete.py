@@ -1133,7 +1133,16 @@ def procesar_pendientes(limite=20, cliente=None):
             "ORDER BY recibida_en LIMIT %s", (limite,)).fetchall()]
     salida = []
     for iid in ids:
-        hecho, _ = procesar_una(iid, cliente=cliente)
+        try:
+            hecho, _ = procesar_una(iid, cliente=cliente)
+        except Exception as exc:
+            # Una hoja que truena no se lleva la corrida: el 31-oct una sola hoja
+            # tumbó tres corridas seguidas porque seguía «recibida» y se releía.
+            motivo = f"Falló al procesar: {str(exc).splitlines()[0][:200] if str(exc) else type(exc).__name__}"
+            with _cx() as cx:
+                cx.execute("UPDATE alze.imagen SET estado='error', nota=%s WHERE imagen_id=%s",
+                           (motivo, iid))
+            hecho = {"ok": False, "imagen_id": iid, "motivo": motivo, "estado": "error"}
         salida.append(hecho)
         if hecho.get("limite"):
             break
