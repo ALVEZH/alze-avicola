@@ -722,6 +722,10 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
             dias_max = int(config(cx, "captura.dias_atraso_max", "15"))
         except ValueError:
             dias_max = 15
+        try:
+            minimo_censo = int(config(cx, "captura.casetas_en_censo_pct", "50"))
+        except ValueError:
+            minimo_censo = 50
         zona = config(cx, "sistema.zona_horaria", "America/Mexico_City")
 
     if cliente is None:
@@ -868,7 +872,46 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
                 resultado["discrepancias"].extend(discrepancias)
         resultado["bloques"][bloque] = [f for f in filas if f and not _renglon_vacio(f, llave)]
 
+    if not simulado and not resultado["parcial"]:
+        problema = revisar_casetas(cabeza["seccion"], resultado["bloques"], minimo_censo)
+        if problema:
+            return detener(f"Sección dudosa: {problema}. Se aparta para captura a mano.",
+                           requiere_captura=True, seccion_dudosa=True)
+
     return _cerrar(resultado, cliente, inicio)
+
+
+def revisar_casetas(seccion, bloques, minimo_pct):
+    """
+    ¿Las casetas de la hoja son de la sección que se leyó? Devuelve None, o el
+    motivo si no.
+
+    La hoja 1410 es de la sección 4 —casetas 1, 3, 4, 5 y 6, la 2 vacía, igual
+    que su censo— y las dos lecturas tomaron por «9» el 4 medio cortado de la
+    esquina: se guardó como S09, que sólo tiene casetas 1 y 2. La doble lectura
+    no lo atrapa porque las dos se equivocan igual; el censo sí.
+
+    No adivina la sección buena: sólo aparta la hoja. El censo tampoco está
+    completo (S06 trae 9 casetas en el papel y 6 en el censo), por eso basta
+    con que cuadre `minimo_pct` por ciento de las casetas.
+    """
+    from normalizador import etiqueta_caseta
+    hoja = {f.get("caseta") for b in ("produccion", "existencia") for f in bloques.get(b, [])
+            if f.get("caseta") and f.get("caseta") != "TOTAL"}
+    if not hoja:
+        return None
+    with _cx() as cx:
+        censo = {etiqueta_caseta(r["etiqueta_reporte"]) for r in cx.execute(
+            """SELECT p.etiqueta_reporte FROM alze.parvada p
+               JOIN alze.dim_caseta c ON c.caseta_id = p.caseta_id
+               WHERE c.unidad_id = %s""", (seccion,)).fetchall()}
+    if not censo:
+        return None          # sección sin censo: no hay contra qué carear
+    dentro = hoja & censo
+    if len(dentro) * 100 < minimo_pct * len(hoja):
+        return (f"la hoja trae las casetas {', '.join(sorted(hoja))} y el censo de {seccion} "
+                f"sólo tiene {', '.join(sorted(censo))}")
+    return None
 
 
 def _cerrar(resultado, cliente, inicio):
