@@ -1857,20 +1857,14 @@ async def interpretar_una(imagen_id: int, request: Request,
                           u=Depends(requiere("sistema.ejecutar"))):
     """Una sola foto, en el momento. Sirve para probar antes de soltar el lote."""
     import interprete
-    resultado = interprete.interpretar(imagen_id)
-    if not resultado.get("ok") and not resultado.get("bloques"):
-        estado = interprete.apartar(imagen_id, resultado)
+    guardado, resultado = interprete.procesar_una(imagen_id, procesado_por=u["usuario"])
+    if "estado" in guardado:          # no se guardó: se apartó o quedó en espera
         auditar(u, "interpretacion_una", "imagen", str(imagen_id),
-                despues={"estado": estado, "motivo": resultado.get("motivo"),
+                despues={"estado": guardado["estado"], "motivo": guardado.get("motivo"),
                          "revision": resultado.get("revision")}, ip=ip_de(request))
-        return RedirectResponse(f"/imagenes?msg={resultado.get('motivo')}", 303)
-    guardado = interprete.guardar(resultado, procesado_por=u["usuario"])
+        return RedirectResponse(f"/imagenes?msg={guardado.get('motivo')}", 303)
     ejecutar("UPDATE alze.interpretacion SET disparada_por=%s WHERE imagen_id=%s "
              "AND disparada_por IS NULL", (u["usuario"], imagen_id))
-    if guardado.get("ok"):
-        error = interprete.reprocesar(guardado["reporte_id"])
-        if error:
-            guardado["aviso"] = f"Guardado, pero no se pudo normalizar: {error}"
     auditar(u, "interpretacion_una", "imagen", str(imagen_id),
             despues=guardado, ip=ip_de(request))
     if guardado.get("ok"):
