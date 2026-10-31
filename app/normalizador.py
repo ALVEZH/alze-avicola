@@ -56,7 +56,20 @@ def _celda(v):
 
 
 def a_piezas(cajas, restos, por_caja):
-    """cajas + restos -> piezas. Acepta la notacion 'a+b' en restos."""
+    """
+    cajas + restos -> piezas. Acepta la notacion 'a+b' en restos.
+
+    Una celda que no es número («L-234 CH-242», escrito así en una hoja de
+    octubre) da None: no se sabe. Antes tronaba y se llevaba la normalización
+    del reporte entero; V2 ya marca cuando la suma no reproduce el TOTAL.
+    """
+    try:
+        return _a_piezas(cajas, restos, por_caja)
+    except ValueError:
+        return None
+
+
+def _a_piezas(cajas, restos, por_caja):
     total = 0
     c = _celda(cajas)
     if c not in (None, ""):
