@@ -361,10 +361,37 @@ def test_una_hoja_con_casetas_de_otra_seccion_se_aparta():
     """1410: era S04 y se leyó S09; sus casetas no son las de S09."""
     iid, huella = imagen_de_prueba(jpeg("otra-seccion"))
     try:
-        r = interprete.interpretar(iid, cliente=ConOtrasCasetas(), doble=False)
-        assert r["ok"] is False and r.get("seccion_dudosa") is True
+        # Por el mismo camino que la tarea y el botón: la primera versión de esta
+        # prueba llamaba interpretar() y apartar() a mano, y no vio que guardar
+        # se brincaba la detención porque «había bloques».
+        hecho, r = interprete.procesar_una(iid, cliente=ConOtrasCasetas())
+        assert r.get("seccion_dudosa") is True and r.get("detenida") is True
         assert "S03" in r["motivo"] and "7" in r["motivo"]
-        assert interprete.apartar(iid, r) == "ilegible"
+        assert hecho["ok"] is False and hecho["estado"] == "ilegible"
+        with db() as cx:
+            assert cx.execute("SELECT count(*) FROM alze.reporte WHERE reporte_id=%s",
+                              (REPORTE,)).fetchone()[0] == 0, "Se guardó una hoja apartada"
+            assert cx.execute("SELECT estado FROM alze.imagen WHERE imagen_id=%s",
+                              (iid,)).fetchone()[0] == "ilegible"
+    finally:
+        limpiar_todo(huella)
+
+
+def test_una_hoja_buena_por_el_mismo_camino_se_guarda_y_limpia_la_nota():
+    iid, huella = imagen_de_prueba(jpeg("buena-camino"))
+    try:
+        with db() as cx:
+            cx.execute("UPDATE alze.imagen SET nota='Se aparta para captura a mano' "
+                       "WHERE imagen_id=%s", (iid,))
+        hecho, _ = interprete.procesar_una(iid, cliente=ClienteFalso())
+        assert hecho["ok"] is True and hecho["reporte_id"] == REPORTE
+        with db() as cx:
+            estado, nota = cx.execute("SELECT estado, nota FROM alze.imagen WHERE imagen_id=%s",
+                                      (iid,)).fetchone()
+            n = cx.execute("SELECT count(*) FROM alze.fact_produccion WHERE reporte_id=%s",
+                           (REPORTE,)).fetchone()[0]
+        assert estado == "procesada" and nota is None, "Quedó la nota de un intento viejo"
+        assert n >= 1, "Lo guardado no se normalizó"
     finally:
         limpiar_todo(huella)
 

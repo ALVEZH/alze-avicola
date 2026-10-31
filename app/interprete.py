@@ -759,7 +759,9 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         resultado["uso"]["salida"] += uso.get("salida", 0)
 
     def detener(motivo, **marcas):
-        resultado.update({"ok": False, "motivo": motivo, **marcas})
+        # «detenida» manda sobre «hay bloques»: la sección dudosa se detecta con
+        # los bloques ya leídos, y quien guardaba miraba sólo si había bloques.
+        resultado.update({"ok": False, "detenida": True, "motivo": motivo, **marcas})
         return _cerrar(resultado, cliente, inicio)
 
     def fallo(bloque, error):
@@ -1033,8 +1035,9 @@ def guardar(resultado: dict, procesado_por="interprete"):
                 cx.execute(f"INSERT INTO {tabla} ({','.join(columnas)}) "
                            f"VALUES ({','.join(['%s'] * len(columnas))})", valores)
 
+        # La nota de un intento anterior («se aparta…») ya no es verdad: se borra.
         cx.execute("""UPDATE alze.imagen SET estado='procesada', unidad_id=%s,
-                      fecha_detectada=%s, reporte_id=%s, confianza=%s
+                      fecha_detectada=%s, reporte_id=%s, confianza=%s, nota=NULL
                       WHERE imagen_id=%s""",
                    (seccion, fecha, reporte_id, cabeza.get("confianza"),
                     resultado["imagen_id"]))
@@ -1115,22 +1118,33 @@ def procesar_pendientes(limite=20, cliente=None):
             "ORDER BY recibida_en LIMIT %s", (limite,)).fetchall()]
     salida = []
     for iid in ids:
-        r = interpretar(iid, cliente=cliente)
-        if r.get("ok") or r.get("bloques"):
-            g = guardar(r)
-            if g.get("ok"):
-                error = reprocesar(g["reporte_id"])
-                if error:
-                    g["aviso"] = f"Guardado, pero no se pudo normalizar: {error}"
-            salida.append({**g, "imagen_id": iid,
-                           "costo_usd": r.get("costo_usd"), "segundos": r.get("segundos")})
-        else:
-            estado = apartar(iid, r)
-            salida.append({"ok": False, "imagen_id": iid, "motivo": r.get("motivo"),
-                           "estado": estado, "segundos": r.get("segundos")})
-            if r.get("limite"):
-                break
+        hecho, _ = procesar_una(iid, cliente=cliente)
+        salida.append(hecho)
+        if hecho.get("limite"):
+            break
     return salida
+
+
+def procesar_una(imagen_id, cliente=None, procesado_por="interprete"):
+    """
+    Leer una foto y, según salga, guardarla o apartarla. Devuelve (resumen, lectura).
+
+    Una sola versión para la tarea y para el botón «Interpretar»: el 31-oct la
+    hoja 1410 se detuvo por sección dudosa y aun así se guardó, porque quien
+    decidía guardar miraba «hay bloques», no «se detuvo».
+    """
+    r = interpretar(imagen_id, cliente=cliente)
+    if not r.get("detenida") and (r.get("ok") or r.get("bloques")):
+        g = guardar(r, procesado_por=procesado_por)
+        if g.get("ok"):
+            error = reprocesar(g["reporte_id"])
+            if error:
+                g["aviso"] = f"Guardado, pero no se pudo normalizar: {error}"
+        return {**g, "imagen_id": imagen_id, "costo_usd": r.get("costo_usd"),
+                "segundos": r.get("segundos")}, r
+    estado = apartar(imagen_id, r)
+    return {"ok": False, "imagen_id": imagen_id, "motivo": r.get("motivo"), "estado": estado,
+            "segundos": r.get("segundos"), "limite": bool(r.get("limite"))}, r
 
 
 if __name__ == "__main__":
