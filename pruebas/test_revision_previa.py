@@ -450,3 +450,10 @@ def test_si_guardar_truena_no_queda_nada_a_medias_y_el_lote_sigue(monkeypatch):
                 "Debe salir de la fila: si sigue «recibida» se relee y truena otra vez"
     finally:
         limpiar_todo(huella)
+
+
+def test_una_celda_que_no_es_numero_no_tumba_la_normalizacion():
+    import normalizador
+    assert normalizador.a_piezas("148", "L-234 CH-242", 360) is None
+    assert normalizador.a_piezas("abc", None, 360) is None
+    assert normalizador.a_piezas("148", "12", 360) == 148 * 360 + 12
