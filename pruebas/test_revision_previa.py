@@ -289,3 +289,20 @@ def test_normalizar_no_borra_las_celdas_en_duda():
         assert n >= 1, "Normalizar borró las marcas de la doble lectura"
     finally:
         limpiar_todo(huella)
+
+
+def test_un_total_sin_cajas_no_se_toma_como_el_total():
+    """26-10-18-S09: TOTAL con las cajas en duda y 74 restos salía como 74 piezas."""
+    iid, huella = imagen_de_prueba(jpeg("total-sin-cajas"))
+    try:
+        r = interprete.interpretar(
+            iid, cliente=ClienteFalso(variar={"produccion": ("total_cajas", "81")}), doble=True)
+        assert interprete.guardar(r)["ok"] is True
+        assert interprete.reprocesar(REPORTE) is None
+        with db() as cx:
+            total = cx.execute("SELECT piezas_total FROM alze.fact_produccion "
+                               "WHERE reporte_id=%s AND vigente", (REPORTE,)).fetchone()[0]
+        # blanco 17×360+9 + roto1 12 + manchado 1×360 = 6,501; los puros restos serían 1,147
+        assert total == 6501, f"Se tomó {total} como total de la caseta"
+    finally:
+        limpiar_todo(huella)
