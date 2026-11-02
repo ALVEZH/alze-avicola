@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block titulo %}Reportes publicados{% endblock %}{% block cuerpo %}
+<h1>Reportes publicados</h1>
+<p class="sub">Archivos terminados —el reporte por semana, un cierre de mes— para descargar con tu
+usuario. Las tablas que la plataforma arma al momento siguen en <a href="/tablero/pivote">Tablero →
+Tabla dinámica</a> y en <a href="/exportar">Exportar</a>; aquí quedan las versiones que alguien ya
+revisó y publicó, con su fecha.</p>
+
+{% if archivos %}
+<div class="tabla"><table><thead><tr><th>Reporte</th><th>Archivo</th><th class="n">Tamaño</th>
+<th>Publicado</th><th></th></tr></thead><tbody>
+{% for a in archivos %}<tr>
+<td><b>{{ a.titulo }}</b>{% if a.descripcion %}<div class="ayuda">{{ a.descripcion }}</div>{% endif %}</td>
+<td class="ayuda"><code>{{ a.nombre }}</code></td>
+<td class="n">{{ '{:,.0f}'.format(a.bytes / 1024) }} KB</td>
+<td class="ayuda">{{ a.subido_en.strftime('%d/%m/%Y %H:%M') }} · {{ a.subido_por }}</td>
+<td style="white-space:nowrap;text-align:right">
+  <a class="sec mini" href="/reportes/publicados/{{ a.archivo_id }}">Descargar</a>
+  {% if puede_publicar %}
+  <form method="post" action="/reportes/publicados/{{ a.archivo_id }}/retirar" style="display:inline"
+        onsubmit="return confirm('¿Retirar este reporte? Deja de mostrarse; el archivo no se borra.')">
+    <button class="sec mini">Retirar</button></form>
+  {% endif %}
+</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}
+<div class="aviso b">Todavía no hay reportes publicados.</div>
+{% endif %}
+
+{% if puede_publicar %}
+<h2>Publicar un archivo</h2>
+<div class="tarjeta">
+<form method="post" action="/reportes/publicados" enctype="multipart/form-data"
+      style="display:grid;gap:10px;max-width:640px">
+  <label>Título <input class="ed" name="titulo" placeholder="Producción por semana · octubre 2026"></label>
+  <label>Descripción <textarea class="ed" name="descripcion" rows="3"
+         placeholder="Qué trae, de dónde salió y qué tan completo está"></textarea></label>
+  <label>Archivo <input type="file" name="archivos" multiple></label>
+  <p class="ayuda" style="margin:0">Se aceptan: {{ extensiones }} · hasta {{ tamano_max }} MB por archivo.
+  Quien tenga acceso a Reportes lo podrá ver y descargar.</p>
+  <div><button>Publicar</button></div>
+</form></div>
+{% endif %}
+{% endblock %}

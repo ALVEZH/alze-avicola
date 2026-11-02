@@ -204,6 +204,7 @@ SECCIONES = [
     ("/calidad",        "Calidad de foto","reportes.ver"),
     ("/alertas",        "Alertas",        "alertas.ver"),
     ("/exportar",       "Exportar",       "reportes.ver"),
+    ("/reportes/publicados", "Reportes publicados", "reportes.ver"),
     ("/catalogos",      "Catálogos",      "catalogos.ver"),
     ("/configuracion",  "Configuración",  "config.ver"),
     ("/usuarios",       "Usuarios",       "usuarios.ver"),
@@ -3309,3 +3310,99 @@ async def regenerar_docs(request: Request, u=Depends(requiere("sistema.ejecutar"
             ip=ip_de(request))
     return RedirectResponse(f"/wiki?msg={len(hechos)} documento(s) regenerados "
                             "desde el sistema.", 303)
+
+
+# ===================================================================== F8
+# REPORTES PUBLICADOS
+#
+# La plataforma arma sus tablas al vuelo, pero no tenía dónde guardar un
+# archivo terminado: el reporte por semana de octubre, con su cobertura y sus
+# notas, vivía en una carpeta de la máquina de Sistemas. Aquí se publica y se
+# descarga con sesión; nunca por /estaticos, que no pide usuario.
+# =====================================================================
+CARPETA_REPORTES = "/opt/avicola/datos/reportes"
+
+
+def _extensiones_permitidas():
+    return {e.strip().lower().lstrip(".")
+            for e in (config("reportes.extensiones", "xlsx,pdf,csv") or "").split(",") if e.strip()}
+
+
+@app.get("/reportes/publicados", response_class=HTMLResponse)
+def ver_reportes_publicados(request: Request, u=Depends(requiere("reportes.ver"))):
+    archivos = todos("""SELECT archivo_id, titulo, descripcion, nombre, bytes, subido_por, subido_en
+                        FROM app.reporte_publicado WHERE activo
+                        ORDER BY subido_en DESC, archivo_id DESC""")
+    return plantillas.TemplateResponse(request, "reportes_publicados.html", ctx(
+        request, u, archivos=archivos,
+        puede_publicar="reportes.publicar" in u["permisos"],
+        extensiones=", ".join(sorted(_extensiones_permitidas())),
+        tamano_max=config_int("reportes.tamano_max_mb", 25)))
+
+
+@app.post("/reportes/publicados")
+async def publicar_reportes(request: Request, u=Depends(requiere("reportes.publicar"))):
+    formulario = await request.form()
+    titulo = (formulario.get("titulo") or "").strip()
+    descripcion = (formulario.get("descripcion") or "").strip() or None
+    permitidas = _extensiones_permitidas()
+    maximo = config_int("reportes.tamano_max_mb", 25) * 1024 * 1024
+    os.makedirs(CARPETA_REPORTES, exist_ok=True)
+    publicados, rechazos = [], []
+    for archivo in formulario.getlist("archivos"):
+        nombre = os.path.basename(getattr(archivo, "filename", "") or "").strip()
+        if not nombre:
+            continue
+        ext = os.path.splitext(nombre)[1].lower().lstrip(".")
+        if ext not in permitidas:
+            rechazos.append(f"{nombre}: sólo se publican {', '.join(sorted(permitidas))}")
+            continue
+        datos = await archivo.read()
+        if not datos:
+            rechazos.append(f"{nombre}: está vacío")
+            continue
+        if len(datos) > maximo:
+            rechazos.append(f"{nombre}: pesa más de {maximo // 1024 // 1024} MB")
+            continue
+        huella = hashlib.sha256(datos).hexdigest()
+        # En disco va por su huella: el nombre que alguien escribió nunca llega al sistema de archivos.
+        ruta = os.path.join(CARPETA_REPORTES, f"{huella}.{ext}")
+        if not os.path.isfile(ruta):
+            with open(ruta, "wb") as fh:
+                fh.write(datos)
+            os.chmod(ruta, 0o440)
+        fila = uno("""INSERT INTO app.reporte_publicado
+                        (titulo,descripcion,nombre,ruta,bytes,huella,subido_por)
+                      VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING archivo_id""",
+                   (titulo or os.path.splitext(nombre)[0], descripcion, nombre, ruta,
+                    len(datos), huella, u["usuario"]))
+        publicados.append(fila["archivo_id"])
+    auditar(u, "reportes_publicar", "reporte_publicado", None,
+            despues={"publicados": publicados, "rechazados": rechazos}, ip=ip_de(request))
+    msg = f"{len(publicados)} archivo(s) publicados."
+    if rechazos:
+        msg += " Rechazados: " + "; ".join(rechazos[:3])
+    return RedirectResponse(f"/reportes/publicados?msg={msg}", 303)
+
+
+@app.get("/reportes/publicados/{archivo_id}")
+def descargar_reporte_publicado(archivo_id: int, request: Request,
+                                u=Depends(requiere("reportes.ver"))):
+    from fastapi.responses import FileResponse
+    f = uno("SELECT * FROM app.reporte_publicado WHERE archivo_id=%s AND activo", (archivo_id,))
+    if not f or not os.path.isfile(f["ruta"]):
+        raise HTTPException(404, detail="Ese archivo no existe o ya se retiró.")
+    auditar(u, "reportes_descargar", "reporte_publicado", str(archivo_id), ip=ip_de(request))
+    return FileResponse(f["ruta"], filename=f["nombre"])
+
+
+@app.post("/reportes/publicados/{archivo_id}/retirar")
+async def retirar_reporte_publicado(archivo_id: int, request: Request,
+                                    u=Depends(requiere("reportes.publicar"))):
+    f = uno("""UPDATE app.reporte_publicado SET activo=FALSE, retirado_por=%s, retirado_en=now()
+               WHERE archivo_id=%s AND activo RETURNING titulo""", (u["usuario"], archivo_id))
+    if not f:
+        return RedirectResponse("/reportes/publicados?msg=Ese archivo ya no estaba publicado.", 303)
+    auditar(u, "reportes_retirar", "reporte_publicado", str(archivo_id), ip=ip_de(request))
+    return RedirectResponse(f"/reportes/publicados?msg=Se retiró «{f['titulo']}». "
+                            "El archivo no se borró: queda en el registro.", 303)
