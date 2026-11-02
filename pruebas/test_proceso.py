@@ -214,7 +214,7 @@ def test_ninguna_pantalla_del_sistema_devuelve_error():
              "/imagenes", "/interpretacion", "/tareas", "/calidad", "/alertas",
              "/exportar", "/catalogos", "/configuracion", "/usuarios", "/personas",
              "/roles", "/auditoria", "/bitacora", "/panel", "/manual", "/guia",
-             "/wiki", "/laboratorio"]
+             "/wiki", "/laboratorio", "/reportes/publicados"]
     fallos = []
     for perfil in ("pr_root", "pr_oper", "pr_cons"):
         c, _ = entrar(perfil)
