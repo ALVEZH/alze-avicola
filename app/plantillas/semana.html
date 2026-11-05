@@ -1,0 +1,74 @@
+{% extends "base.html" %}{% block titulo %}Semana{% endblock %}{% block cuerpo %}
+<h1>{{ rango.etiqueta }}</h1>
+<p class="sub">El proceso completo de la semana, en orden: las fotos que llegaron, las hojas que se
+leyeron, las dudas que alguien tiene que resolver y el reporte. Cada número lleva a su pantalla.</p>
+
+<div class="semana">
+  <div class="nav">
+    <a class="boton sec mini" href="/semana?semana={{ rango.anterior }}">&#9664; Semana anterior</a>
+    {% if not rango.es_la_actual %}<a class="boton sec mini" href="/semana">Esta semana</a>{% endif %}
+    <a class="boton sec mini" href="/semana?semana={{ rango.siguiente }}">Semana siguiente &#9654;</a>
+  </div>
+  <form method="get" action="/semana" style="display:flex;gap:6px;align-items:center">
+    <label class="ayuda" style="margin:0">Ir a la semana del día</label>
+    <input type="date" name="semana" class="ed" value="{{ rango.desde }}" style="width:150px">
+    <button class="sec mini">Ver</button>
+  </form>
+</div>
+
+<div class="pasos">
+  <a class="paso {% if tot.sin_leer %}wa{% elif tot.fotos %}ok{% else %}gr{% endif %}" href="/imagenes">
+    <div class="num">1 · Llegaron</div><div class="tit">Fotos</div>
+    <div class="n">{{ tot.fotos }}</div>
+    <div class="det">{% if tot.sin_leer %}<b>{{ tot.sin_leer }} sin leer</b>{% else %}todas leídas{% endif %}
+      {% if tot.ilegibles %} · {{ tot.ilegibles }} para captura a mano{% endif %}
+      {% if tot.no_hoja %} · {{ tot.no_hoja }} no son hoja{% endif %}</div></a>
+  <a class="paso {% if tot.reportes %}ok{% else %}gr{% endif %}" href="/interpretacion">
+    <div class="num">2 · Se leyeron</div><div class="tit">Hojas</div>
+    <div class="n">{{ tot.reportes }}</div>
+    <div class="det">{% if lectura_activa %}la lectura automática está encendida{% else %}la lectura automática está <b>apagada</b>{% endif %}</div></a>
+  <a class="paso {% if tot.dudas or tot.por_cotejar %}wa{% elif tot.reportes %}ok{% else %}gr{% endif %}" href="/validacion">
+    <div class="num">3 · Por resolver</div><div class="tit">Dudas</div>
+    <div class="n">{{ tot.dudas }}</div>
+    <div class="det">{{ tot.por_cotejar }} hoja(s) sin cotejar · {{ tot.cotejados }} cotejadas</div></a>
+  <a class="paso {% if tot.cerrados == dias|length %}ok{% elif tot.validados %}wa{% else %}gr{% endif %}" href="/reporte?desde={{ rango.desde }}&hasta={{ rango.hasta }}">
+    <div class="num">4 · Listo</div><div class="tit">Reporte de la semana</div>
+    <div class="n">{{ tot.cerrados }} <span style="font-size:14px;font-weight:400">de {{ dias|length }} días cerrados</span></div>
+    <div class="det">{{ tot.validados }} hoja(s) firmadas · abrir el reporte</div></a>
+</div>
+
+{% if tot.sin_leer and not lectura_activa %}
+<div class="aviso w"><b>{{ tot.sin_leer }} foto(s) esperan lectura</b> y la lectura automática está apagada: no
+van a pasar al paso 2 solas.
+{% if puede_leer %}<form method="post" action="/interpretacion/ejecutar" style="display:inline;margin-left:8px">
+<button class="mini">Leer las pendientes ahora</button></form>
+<span class="ayuda">· o se enciende en <a href="/tareas">Tareas programadas</a> para que lea sola</span>
+{% else %}Sistemas la enciende en Tareas programadas.{% endif %}</div>
+{% endif %}
+
+<h2>Día por día</h2>
+<div class="tabla"><table><thead><tr><th>Día</th><th class="n">Fotos</th><th class="n">Sin leer</th>
+<th class="n">Hojas leídas</th><th class="n">Cotejadas</th><th class="n">Celdas en duda</th>
+<th>Estado</th><th></th></tr></thead><tbody>
+{% for d in dias %}<tr class="{% if d.hoy %}hoy{% elif d.futuro %}futuro{% endif %}">
+<td><b>{{ d.nombre|capitalize }} {{ d.fecha.strftime('%d/%m') }}</b>{% if d.hoy %} <span class="eti gr">hoy</span>{% endif %}</td>
+<td class="n">{{ d.fotos }}{% if d.no_hoja %} <span class="ayuda">({{ d.no_hoja }} no son hoja)</span>{% endif %}</td>
+<td class="n">{% if d.sin_leer %}<span class="eti wa">{{ d.sin_leer }}</span>{% else %}0{% endif %}</td>
+<td class="n">{{ d.reportes }}</td>
+<td class="n">{{ d.cotejados }} de {{ d.reportes }}</td>
+<td class="n">{% if d.dudas %}<span class="eti wa">{{ d.dudas }}</span>{% else %}0{% endif %}</td>
+<td>{% if d.cerrado %}<span class="eti ok">cerrado</span>
+    {% elif d.reportes and d.cotejados == d.reportes %}<span class="eti wa">listo para firmar</span>
+    {% elif d.reportes %}<span class="eti wa">por cotejar</span>
+    {% elif d.futuro %}<span class="eti gr">todavía no llega</span>
+    {% elif d.fotos %}<span class="eti wa">sin leer</span>
+    {% else %}<span class="eti gr">sin fotos</span>{% endif %}</td>
+<td style="text-align:right;white-space:nowrap">
+  {% if d.reportes or d.fotos %}<a class="boton sec mini" href="/dia/{{ d.fecha }}">Cotejar</a>
+  <a class="boton sec mini" href="/reporte/dia/{{ d.fecha }}">Reporte del día</a>{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+<p class="ayuda">Las fotos se cuentan por el día de la hoja; mientras una foto no se lee, por el día en que llegó.
+Cotejar y firmar son dos actos distintos: primero se compara cada hoja con su foto, y sólo al final, viendo el
+día completo, se firma.</p>
+{% endblock %}

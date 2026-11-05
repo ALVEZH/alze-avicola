@@ -1,0 +1,80 @@
+{% extends "base.html" %}{% block titulo %}Reporte{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/semana{% if rango.es_semana %}?semana={{ rango.desde }}{% endif %}">Semana</a> / Reporte</p>
+<h1>Reporte de producción</h1>
+<p class="sub">{{ rango.etiqueta }} · piezas por sección y por {% if por_semanas %}semana{% else %}día{% endif %},
+con las mismas cifras de la tabla dinámica. Lo que no está firmado por Control de Producción es provisional.</p>
+
+<div class="semana">
+  {% if rango.es_semana %}<div class="nav">
+    <a class="boton sec mini" href="/reporte?semana={{ rango.anterior }}">&#9664; Semana anterior</a>
+    {% if not rango.es_la_actual %}<a class="boton sec mini" href="/reporte">Esta semana</a>{% endif %}
+    <a class="boton sec mini" href="/reporte?semana={{ rango.siguiente }}">Semana siguiente &#9654;</a>
+  </div>{% else %}<a class="boton sec mini" href="/reporte">Esta semana</a>{% endif %}
+  <form method="get" action="/reporte" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+    <label class="ayuda" style="margin:0">Otro rango: del</label>
+    <input type="date" name="desde" class="ed" value="{{ rango.desde }}" style="width:150px">
+    <label class="ayuda" style="margin:0">al</label>
+    <input type="date" name="hasta" class="ed" value="{{ rango.hasta }}" style="width:150px">
+    <button class="sec mini">Ver</button>
+  </form>
+</div>
+
+{% if universo == 0 %}
+<div class="aviso b">No hay ninguna hoja leída en este rango. Las fotos que llegaron se ven en
+<a href="/semana{% if rango.es_semana %}?semana={{ rango.desde }}{% endif %}">Semana</a>.</div>
+{% else %}
+{% if sin_firmar %}<div class="aviso w"><b>Provisional:</b> {{ sin_firmar }} de {{ universo }} renglones
+(parvada × día) no están firmados por Control de Producción. Se firma en <a href="/validacion">Dudas</a>.</div>{% endif %}
+<div class="aviso i">Hay hoja de <b>{{ con_hoja }} de {{ posibles }}</b> días-sección posibles en este rango.
+Un día sin hoja no es un día sin producción: es una foto que no llegó o no se pudo leer.</div>
+
+<p style="margin:-6px 0 14px;display:flex;gap:8px;flex-wrap:wrap">
+  <a class="boton sec mini" href="{{ excel_url }}">Descargar en Excel</a>
+  <a class="boton sec mini" href="{{ dinamica_url }}">Abrir en la tabla dinámica</a>
+  <a class="boton sec mini" href="{{ exportar_url }}">Libro por sección</a>
+  <a class="boton sec mini" href="/reportes/publicados">Reportes publicados</a>
+</p>
+
+<h2>Piezas por sección y {% if por_semanas %}semana{% else %}día{% endif %}</h2>
+<div class="tabla" style="overflow-x:auto"><table><thead><tr><th>Sección</th>
+{% for t in titulos %}<th class="n">{{ t.texto }}</th>{% endfor %}<th class="n">Total</th></tr></thead><tbody>
+{% for r in renglones %}<tr>
+<td><b>{{ r.nombre }}</b> <span class="ayuda">{{ r.unidad_id }}</span></td>
+{% for c in r.celdas %}<td class="n">{% if c is not none %}{{ '{:,}'.format(c) }}{% else %}<span class="ayuda">—</span>{% endif %}</td>{% endfor %}
+<td class="n"><b>{% if r.total is not none %}{{ '{:,}'.format(r.total) }}{% else %}—{% endif %}</b></td>
+</tr>{% endfor %}
+<tr style="font-weight:600"><td>TOTAL</td>
+{% for t in totales %}<td class="n">{% if t is not none %}{{ '{:,}'.format(t) }}{% else %}—{% endif %}</td>{% endfor %}
+<td class="n">{% if gran is not none %}{{ '{:,}'.format(gran) }}{% else %}—{% endif %}</td></tr>
+</tbody></table></div>
+<p class="ayuda">Una celda vacía quiere decir que ese día no hay hoja leída para esa sección, no que valga cero.</p>
+
+<h2>Resumen por sección</h2>
+<div class="tabla"><table><thead><tr><th>Sección</th><th class="n">Días con hoja</th><th class="n">Piezas</th>
+<th class="n">% de postura</th><th class="n">Mortalidad</th><th class="n">Aves al cierre</th>
+<th class="n">Alimento (kg)</th><th class="n">Firmados</th></tr></thead><tbody>
+{% for r in renglones %}<tr>
+<td><b>{{ r.nombre }}</b></td>
+<td class="n">{{ r.dias_con_hoja }}</td>
+<td class="n">{% if r.total is not none %}{{ '{:,}'.format(r.total) }}{% else %}—{% endif %}</td>
+<td class="n">{% if r.pct is not none %}{{ r.pct }}%{% else %}—{% endif %}</td>
+<td class="n">{{ '{:,}'.format(r.mortalidad) }}</td>
+<td class="n">{{ '{:,}'.format(r.aves_cierre) }}</td>
+<td class="n">{{ '{:,}'.format(r.alimento) }}</td>
+<td class="n">{% if r.firmados == r.n %}<span class="eti ok">{{ r.firmados }} de {{ r.n }}</span>{% else %}{{ r.firmados }} de {{ r.n }}{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+<p class="ayuda">% de postura = piezas ÷ aves × 100, sólo con los días que traen las dos cosas. Aves al cierre: la
+existencia final del último día con hoja.</p>
+
+<details><summary>De dónde salió: {{ reportes|length }} hoja(s) leídas en el rango</summary>
+<div class="tabla"><table><thead><tr><th>Hoja</th><th>Sección</th><th>Fecha</th><th class="n">Dudas</th><th>Estado</th><th></th></tr></thead><tbody>
+{% for h in reportes %}<tr>
+<td><code>{{ h.reporte_id }}</code></td><td>{{ h.unidad_id }}</td><td>{{ h.fecha.strftime('%d/%m/%Y') }}</td>
+<td class="n">{% if h.dudas %}<span class="eti wa">{{ h.dudas }}</span>{% else %}0{% endif %}</td>
+<td>{% if h.estado == 'validado' %}<span class="eti ok">firmado</span>{% elif h.cotejado %}<span class="eti wa">cotejado, sin firma</span>{% else %}<span class="eti gr">provisional</span>{% endif %}</td>
+<td style="text-align:right"><a class="boton sec mini" href="/validacion/{{ h.reporte_id }}">Abrir</a></td>
+</tr>{% endfor %}
+</tbody></table></div></details>
+{% endif %}
+{% endblock %}

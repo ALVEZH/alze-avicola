@@ -77,12 +77,13 @@ def reportes_del_dia():
 
 
 # =============================================== 1 · el inicio es el tablero
-def test_la_raiz_lleva_al_tablero_sea_quien_sea():
+def test_la_raiz_lleva_a_la_semana_sea_quien_sea():
+    """Hasta el 5-nov-2026 el inicio era el tablero de un día; ahora es la semana (F9)."""
     for perfil in ("pr_root", "pr_oper", "pr_cons"):
         c, _ = entrar(perfil)
         r = c.get("/", follow_redirects=False)
         assert r.status_code == 303
-        assert r.headers["location"] == "/tablero", f"{perfil} no cayó en el tablero"
+        assert r.headers["location"] == "/semana", f"{perfil} no cayó en la semana"
 
 
 def test_sin_sesion_la_raiz_lleva_a_entrar():
@@ -99,13 +100,15 @@ def test_al_entrar_se_llega_al_tablero():
     assert "/tablero" in destino or "Tablero" in seguido.text
 
 
-def test_el_tablero_es_el_primero_del_menu():
+def test_la_semana_es_lo_primero_del_menu_y_el_tablero_sigue_ahi():
+    """Desde F9 el menú sigue el proceso: la semana va primero y el tablero cuelga de Reporte."""
     c, _ = entrar("pr_cons")
     html = c.get("/tablero").text
-    i_tab = html.index('href="/tablero"')
-    for otra in ('href="/reportes"', 'href="/catalogos"', 'href="/manual"'):
+    i_sem = html.index('href="/semana"')
+    assert 'href="/tablero"' in html, "El tablero del día tiene que seguir en la navegación"
+    for otra in ('href="/tablero"', 'href="/reportes"', 'href="/catalogos"', 'href="/manual"'):
         if otra in html:
-            assert i_tab < html.index(otra), f"{otra} aparece antes que el tablero"
+            assert i_sem < html.index(otra), f"{otra} aparece antes que la semana"
 
 
 # ================================================= 2 y 3 · el flujo diario
