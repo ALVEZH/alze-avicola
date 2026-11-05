@@ -210,7 +210,7 @@ def test_la_cadena_hacia_atras_esta_completa(dia_en_blanco):
 
 def test_ninguna_pantalla_del_sistema_devuelve_error():
     """Barrido final: las 20 pantallas contra los 3 perfiles."""
-    rutas = ["/", "/tablero", "/tablero/pivote", "/dia", "/reportes", "/validacion",
+    rutas = ["/", "/semana", "/reporte", "/tablero", "/tablero/pivote", "/dia", "/reportes", "/validacion",
              "/imagenes", "/interpretacion", "/tareas", "/calidad", "/alertas",
              "/exportar", "/catalogos", "/configuracion", "/usuarios", "/personas",
              "/roles", "/auditoria", "/bitacora", "/panel", "/manual", "/guia",

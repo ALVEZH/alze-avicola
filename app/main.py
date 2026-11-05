@@ -193,37 +193,67 @@ async def manejar_http(request: Request, exc: HTTPException):
 
 
 # ---------------------------------------------------------------- menu
-SECCIONES = [
-    ("/tablero",        "Tablero",        "tablero.ver"),
-    ("/dia",            "Día a día",      "reportes.ver"),
-    ("/reportes",       "Reportes",       "reportes.ver"),
-    ("/validacion",     "Validación",     "reportes.ver"),
-    ("/imagenes",       "Imágenes",       "reportes.ver"),
-    ("/interpretacion", "Interpretación", "reportes.ver"),
-    ("/tareas",         "Tareas",         "config.ver"),
-    ("/calidad",        "Calidad de foto","reportes.ver"),
-    ("/alertas",        "Alertas",        "alertas.ver"),
-    ("/exportar",       "Exportar",       "reportes.ver"),
-    ("/reportes/publicados", "Reportes publicados", "reportes.ver"),
-    ("/catalogos",      "Catálogos",      "catalogos.ver"),
-    ("/configuracion",  "Configuración",  "config.ver"),
-    ("/usuarios",       "Usuarios",       "usuarios.ver"),
-    ("/personas",       "Personas",       "usuarios.ver"),
-    ("/roles",          "Roles",          "roles.ver"),
-    ("/auditoria",      "Auditoría",      "auditoria.ver"),
-    ("/bitacora",       "Bitácora",       "sistema.bitacora"),
-    ("/laboratorio",    "Laboratorio",    "sistema.laboratorio"),
-    ("/panel",          "Resumen",        None),
-    ("/guia",           "Guía",           "reportes.ver"),
-    ("/wiki",           "Wiki",           "reportes.ver"),
-    ("/manual",         "Manual",         None),
+# El menú sigue el proceso —Semana · Fotos · Lectura · Dudas · Reporte—
+# y vive en app.menu_entrada (Catálogos → Menú), no aquí. Victor, 5-nov-2026:
+# «son muchos menús y como que muy revuelto». Esto es sólo el respaldo para
+# cuando la tabla no existe o quedó vacía: lo mínimo para moverse y
+# arreglarla, y la pantalla avisa que es el de respaldo.
+MENU_RESPALDO = [
+    ("Semana",         "Semana",               "/semana",        "reportes.ver"),
+    ("Reporte",        "Reporte de la semana", "/reporte",       "reportes.ver"),
+    ("Administración", "Catálogos",            "/catalogos",     "catalogos.ver"),
+    ("Administración", "Configuración",        "/configuracion", "config.ver"),
+    ("Ayuda",          "Manual",               "/manual",        None),
 ]
 
 
-def menu_de(u):
+def _entradas_menu():
+    """Las entradas activas de la tabla, o el respaldo. Devuelve (entradas, es_respaldo)."""
+    try:
+        filas = todos("""SELECT grupo, texto, ruta, permiso FROM app.menu_entrada
+                         WHERE activa ORDER BY grupo_orden, orden, clave""")
+        if filas:
+            return [(f["grupo"], f["texto"], f["ruta"], f["permiso"]) for f in filas], False
+    except Exception:
+        pass
+    return MENU_RESPALDO, True
+
+
+def _armar_menu(entradas, u, ruta=None):
+    """
+    Agrupa las entradas que el usuario puede ver y marca la activa: la de la
+    ruta más larga que sea prefijo de la pantalla actual. Las pantallas de un
+    día (/dia/2026-11-03) cuelgan de Semana, que es donde se llega a ellas.
+    """
+    grupos = []
+    for grupo, texto, url, permiso in entradas:
+        if permiso and permiso not in u["permisos"]:
+            continue
+        g = next((x for x in grupos if x["grupo"] == grupo), None)
+        if not g:
+            g = {"grupo": grupo, "url": url, "entradas": [], "on": False}
+            grupos.append(g)
+        g["entradas"].append({"url": url, "texto": texto, "on": False})
+    if ruta:
+        if ruta.startswith("/dia/"):
+            ruta = "/semana"
+        mejor = None
+        for g in grupos:
+            for e in g["entradas"]:
+                base = e["url"].rstrip("/")
+                if (ruta == base or ruta.startswith(base + "/")) and (
+                        not mejor or len(base) > len(mejor[1]["url"].rstrip("/"))):
+                    mejor = (g, e)
+        if mejor:
+            mejor[0]["on"] = mejor[1]["on"] = True
+    return grupos
+
+
+def menu_de(u, ruta=None):
     if not u:
         return []
-    return [{"url": r, "texto": t} for r, t, p in SECCIONES if p is None or p in u["permisos"]]
+    entradas, _ = _entradas_menu()
+    return _armar_menu(entradas, u, ruta)
 
 
 def ambito(u):
@@ -238,8 +268,16 @@ def ambito(u):
 
 
 def ctx(request, u, **extra):
-    d = {"request": request, "u": u, "menu": menu_de(u),
-         "ruta": request.url.path, "empresa": config("empresa.nombre", "ALZE")}
+    ruta = request.url.path
+    entradas, respaldo = _entradas_menu() if u else ([], False)
+    menu = _armar_menu(entradas, u, ruta) if u else []
+    activo = next((g for g in menu if g["on"]), None)
+    d = {"request": request, "u": u, "menu": menu, "ruta": ruta,
+         # las entradas del grupo activo, como pestañas bajo la barra; en el
+         # celular es la única forma de verlas, porque ahí no hay «hover»
+         "submenu": activo["entradas"] if activo and len(activo["entradas"]) > 1 else [],
+         "menu_respaldo": respaldo,
+         "empresa": config("empresa.nombre", "ALZE")}
     d.update(extra)
     return d
 
@@ -260,14 +298,15 @@ def salud():
 @app.get("/", response_class=HTMLResponse)
 def raiz(request: Request):
     """
-    El inicio es el tablero, sea quien sea el usuario. Lo primero que se ve al
-    entrar debe ser como va la operacion, no un menu. Si alguien no tuviera
-    permiso de tablero, cae en el resumen en vez de toparse con un 403.
+    El inicio es la semana, sea quien sea el usuario: qué llegó, qué se leyó,
+    qué tiene dudas y qué está listo, de lunes a domingo. Antes era el tablero
+    de un día (hasta el 5-nov-2026). Si alguien no tuviera permiso de reportes,
+    cae en el estado del sistema en vez de toparse con un 403.
     """
     u = usuario_de_sesion(request)
     if not u:
         return RedirectResponse("/entrar", 303)
-    return RedirectResponse("/tablero" if "tablero.ver" in u["permisos"] else "/panel", 303)
+    return RedirectResponse("/semana" if "reportes.ver" in u["permisos"] else "/panel", 303)
 
 
 # ---------------------------------------------------------------- entrar
@@ -707,6 +746,23 @@ def ver_manual(request: Request, u=Depends(sesion_requerida)):
 # =====================================================================
 
 CATALOGOS = {
+    "menu": {
+        "tabla": "app.menu_entrada", "pk": ["clave"], "titulo": "Menú de la aplicación",
+        "desc": "Qué entradas tiene el menú, en qué grupo y en qué orden. Un grupo con una sola entrada "
+                "se muestra como enlace directo. Sin permiso, la ve cualquiera con sesión. Si se desactivan "
+                "todas, la aplicación usa un menú de respaldo y lo avisa.",
+        "orden": "grupo_orden, orden",
+        "permiso_ver": "config.ver", "permiso_editar": "config.editar",
+        "cols": [
+            ("clave", "Clave", "texto", None, False),
+            ("grupo", "Grupo", "texto", None, True),
+            ("grupo_orden", "Orden del grupo", "entero", None, True),
+            ("texto", "Texto", "texto", None, True),
+            ("ruta", "Ruta", "texto", None, True),
+            ("permiso", "Permiso", "fk", "app.permiso:permiso:descripcion", True),
+            ("orden", "Orden", "entero", None, True),
+            ("activa", "Activa", "booleano", None, True),
+        ]},
     "unidades": {
         "tabla": "alze.dim_unidad", "pk": ["unidad_id"], "titulo": "Unidades productivas",
         "desc": "Las 13 unidades. La capacidad es de diseño, no inventario real.",
@@ -2323,10 +2379,14 @@ def _siguiente_pendiente(dia, unidad=None):
     return f["reporte_id"] if f else None
 
 
-@app.get("/dia", response_class=HTMLResponse)
+@app.get("/dia")
 def ver_dias(request: Request, u=Depends(requiere("reportes.ver"))):
-    dias = todos("SELECT * FROM alze.v_dia ORDER BY fecha DESC LIMIT 90")
-    return plantillas.TemplateResponse(request, "dias.html", ctx(request, u, dias=dias))
+    """
+    La lista de días vive ahora en Semana (desde el 5-nov-2026): la misma
+    tabla, pero de lunes a domingo y con lo que llegó, se leyó y tiene dudas.
+    La ruta vieja se queda para los favoritos y el historial del navegador.
+    """
+    return RedirectResponse("/semana", 301)
 
 
 @app.get("/dia/{fecha}", response_class=HTMLResponse)
@@ -3406,3 +3466,208 @@ async def retirar_reporte_publicado(archivo_id: int, request: Request,
     auditar(u, "reportes_retirar", "reporte_publicado", str(archivo_id), ip=ip_de(request))
     return RedirectResponse(f"/reportes/publicados?msg=Se retiró «{f['titulo']}». "
                             "El archivo no se borró: queda en el registro.", 303)
+
+
+# ===================================================================== F9
+# LA SEMANA MANDA
+#
+# Victor, 5-nov-2026: el sistema es un proceso —llega la foto, se lee, se
+# resuelven las dudas, sale el reporte— y el reporte «debe ser con un filtro
+# de días, por default rango semanal de lunes a domingo». El inicio es la
+# semana en curso con los cuatro pasos y un renglón por día; el reporte es
+# el mismo rango, con las cifras por sección y por día. Cualquier rango se
+# puede pedir con desde/hasta; la semana por omisión empieza el día que diga
+# reporte.semana_inicia.
+# =====================================================================
+DIAS_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+
+def _hoy_local():
+    """Hoy en la zona de la granja: a las 19:00 de aquí ya es mañana en UTC."""
+    from zoneinfo import ZoneInfo
+    try:
+        return datetime.now(ZoneInfo(config("sistema.zona_horaria", "America/Mexico_City"))).date()
+    except Exception:
+        return datetime.now(timezone.utc).date()
+
+
+def _inicio_semana():
+    """0 = lunes, 6 = domingo, según reporte.semana_inicia."""
+    return 6 if (config("reporte.semana_inicia", "lunes") or "").strip().lower() == "domingo" else 0
+
+
+def _semana_de(d):
+    """(primer día, último día) de la semana que contiene a d."""
+    primero = d - _td(days=(d.weekday() - _inicio_semana()) % 7)
+    return primero, primero + _td(days=6)
+
+
+def _fecha_o_none(txt):
+    try:
+        return _dt.strptime(txt, "%Y-%m-%d").date() if txt else None
+    except ValueError:
+        return None
+
+
+def _etiqueta_rango(d1, d2, es_semana):
+    if not es_semana:
+        return f"Del {fecha_larga(d1)} al {fecha_larga(d2)}"
+    if d1.month == d2.month:
+        return (f"Semana del {DIAS_ES[d1.weekday()]} {d1.day} al {DIAS_ES[d2.weekday()]} "
+                f"{d2.day} de {MESES_ES[d2.month - 1]} de {d2.year}")
+    return (f"Semana del {DIAS_ES[d1.weekday()]} {d1.day} de {MESES_ES[d1.month - 1]} al "
+            f"{DIAS_ES[d2.weekday()]} {d2.day} de {MESES_ES[d2.month - 1]} de {d2.year}")
+
+
+def _rango(semana=None, desde=None, hasta=None):
+    """
+    El rango que pide la pantalla. Por omisión, la semana en curso.
+      ?semana=AAAA-MM-DD   → la semana que contiene ese día
+      ?desde=…&hasta=…     → cualquier rango (tope: un año)
+    """
+    d1, d2 = _fecha_o_none(desde), _fecha_o_none(hasta)
+    if d1 and d2:
+        if d1 > d2:
+            d1, d2 = d2, d1
+        if (d2 - d1).days > 366:
+            d2 = d1 + _td(days=366)
+    else:
+        d1, d2 = _semana_de(_fecha_o_none(semana) or _hoy_local())
+    es_semana = (d1, d2) == _semana_de(d1)
+    hoy = _hoy_local()
+    return {"desde": d1, "hasta": d2, "dias": (d2 - d1).days + 1, "es_semana": es_semana,
+            "anterior": d1 - _td(days=7) if es_semana else None,
+            "siguiente": d1 + _td(days=7) if es_semana else None,
+            "esta": _semana_de(hoy)[0], "es_la_actual": es_semana and _semana_de(hoy)[0] == d1,
+            "hoy": hoy, "etiqueta": _etiqueta_rango(d1, d2, es_semana)}
+
+
+@app.get("/semana", response_class=HTMLResponse)
+def ver_semana(request: Request, semana: str = None, u=Depends(requiere("reportes.ver"))):
+    """El inicio: los cuatro pasos del proceso y un renglón por día de la semana."""
+    r = _rango(semana)
+    por_dia = {x["fecha"]: x for x in todos(
+        "SELECT * FROM alze.v_dia WHERE fecha BETWEEN %s AND %s", (r["desde"], r["hasta"]))}
+    # v_dia deja fuera las descartadas a propósito (no son hoja); aquí sí se
+    # cuentan, porque quien mira la semana quiere saber qué llegó y qué no sirvió
+    no_hoja = {x["f"]: x["n"] for x in todos("""
+        SELECT COALESCE(fecha_detectada, recibida_en::date) f, count(*) n FROM alze.imagen
+        WHERE estado='descartada' AND COALESCE(fecha_detectada, recibida_en::date) BETWEEN %s AND %s
+        GROUP BY 1""", (r["desde"], r["hasta"]))}
+    dias = []
+    for i in range(r["dias"]):
+        f = r["desde"] + _td(days=i)
+        d = por_dia.get(f) or {}
+        dias.append({"fecha": f, "nombre": DIAS_ES[f.weekday()], "futuro": f > r["hoy"],
+                     "hoy": f == r["hoy"],
+                     "fotos": d.get("fotos", 0) + no_hoja.get(f, 0), "sin_leer": d.get("sin_leer", 0),
+                     "ilegibles": d.get("ilegibles", 0), "no_hoja": no_hoja.get(f, 0),
+                     "reportes": d.get("reportes", 0), "cotejados": d.get("cotejados", 0),
+                     "validados": d.get("validados", 0), "dudas": d.get("celdas_en_duda", 0),
+                     "cerrado": bool(d.get("cerrado"))})
+    tot = {k: sum(x[k] for x in dias) for k in
+           ("fotos", "sin_leer", "ilegibles", "no_hoja", "reportes", "cotejados", "validados", "dudas")}
+    tot["cerrados"] = sum(1 for x in dias if x["cerrado"])
+    tot["por_cotejar"] = tot["reportes"] - tot["cotejados"]
+    tarea = uno("SELECT activa FROM app.tarea WHERE tarea_id='interpretar_imagenes'")
+    return plantillas.TemplateResponse(request, "semana.html", ctx(
+        request, u, rango=r, dias=dias, tot=tot,
+        lectura_activa=bool(tarea and tarea["activa"]),
+        puede_leer="sistema.ejecutar" in u["permisos"]))
+
+
+@app.get("/reporte", response_class=HTMLResponse)
+def reporte_del_rango(request: Request, semana: str = None, desde: str = None, hasta: str = None,
+                      u=Depends(requiere("reportes.ver"))):
+    """
+    Producción por sección y por día del rango (por omisión la semana en
+    curso). Si el rango pasa de dos semanas, las columnas son semanas. Las
+    cifras salen de alze.v_universo, las mismas de la tabla dinámica.
+    """
+    r = _rango(semana, desde, hasta)
+    universo = _universo(r["desde"], r["hasta"], False, ambito(u))
+    por_semanas = r["dias"] > 14
+    if por_semanas:
+        columnas = []
+        for i in range(r["dias"]):
+            f = r["desde"] + _td(days=i)
+            k = f"{f.isocalendar()[0]}-S{f.isocalendar()[1]:02d}"
+            if k not in columnas:
+                columnas.append(k)
+        llave = lambda f: f["semana_iso"]            # noqa: E731
+        titulos = [{"clave": c, "texto": c.replace("-S", " · sem. ")} for c in columnas]
+    else:
+        columnas = [r["desde"] + _td(days=i) for i in range(r["dias"])]
+        llave = lambda f: f["fecha"]                 # noqa: E731
+        titulos = [{"clave": c, "texto": f"{DIAS_ES[c.weekday()][:3]} {c.day:02d}/{c.month:02d}",
+                    "fecha": c} for c in columnas]
+
+    nombres = {x["unidad_id"]: x["nombre"] for x in todos(
+        "SELECT unidad_id, nombre FROM alze.dim_unidad")}
+    cubo, con_dato = {}, set()
+    seccion = {}
+    for f in universo:
+        uid, k = f["unidad_id"], llave(f)
+        if f["piezas_total"] is not None:
+            cubo[(uid, k)] = cubo.get((uid, k), 0) + f["piezas_total"]
+            con_dato.add((uid, k))
+        s = seccion.setdefault(uid, {"piezas": 0, "piezas_pct": 0, "aves_dia": 0, "mort": 0,
+                                     "alim": 0, "dias": set(), "n": 0, "firmados": 0,
+                                     "ultimo": None, "aves_cierre": 0})
+        s["n"] += 1
+        s["firmados"] += 1 if f["firmado"] else 0
+        s["dias"].add(f["fecha"])
+        if f["piezas_total"] is not None:
+            s["piezas"] += f["piezas_total"]
+            if f["ex_final"]:
+                s["piezas_pct"] += f["piezas_total"]
+                s["aves_dia"] += f["ex_final"]
+        s["mort"] += f["mortalidad"] or 0
+        s["alim"] += float(f["alimento_kg"] or 0)
+    # aves al cierre: la existencia final del último día con hoja de cada sección
+    for f in universo:
+        s = seccion[f["unidad_id"]]
+        if s["ultimo"] is None or f["fecha"] > s["ultimo"]:
+            s["ultimo"], s["aves_cierre"] = f["fecha"], 0
+        if f["fecha"] == s["ultimo"]:
+            s["aves_cierre"] += f["ex_final"] or 0
+
+    unidades = sorted(seccion, key=lambda x: (len(x), x))
+    renglones = []
+    for uid in unidades:
+        celdas = [cubo.get((uid, c)) if (uid, c) in con_dato else None for c in columnas]
+        s = seccion[uid]
+        renglones.append({
+            "unidad_id": uid, "nombre": nombres.get(uid, uid), "celdas": celdas,
+            "total": sum(c for c in celdas if c is not None) if any(c is not None for c in celdas) else None,
+            "pct": round(s["piezas_pct"] / s["aves_dia"] * 100, 2) if s["aves_dia"] else None,
+            "mortalidad": s["mort"], "alimento": round(s["alim"]), "aves_cierre": s["aves_cierre"],
+            "dias_con_hoja": len(s["dias"]), "firmados": s["firmados"], "n": s["n"]})
+    totales = []
+    for i, c in enumerate(columnas):
+        vivos = [x["celdas"][i] for x in renglones if x["celdas"][i] is not None]
+        totales.append(sum(vivos) if vivos else None)
+    gran = sum(t for t in totales if t is not None) if any(t is not None for t in totales) else None
+
+    # cobertura: cuántos días-sección tienen hoja, contra los que podría haber
+    produccion = todos("""SELECT unidad_id FROM alze.dim_unidad WHERE activa AND tipo='produccion'
+                          AND (%s::text IS NULL OR unidad_id = %s::text)""", (ambito(u), ambito(u)))
+    posibles = len(produccion) * r["dias"]
+    con_hoja = len({(f["unidad_id"], f["fecha"]) for f in universo})
+    reportes = todos("""
+        SELECT r.reporte_id, r.unidad_id, r.fecha, r.estado, (r.cotejado_en IS NOT NULL) cotejado,
+               (SELECT count(*) FROM alze.validacion v WHERE v.reporte_id = r.reporte_id
+                  AND NOT v.resuelta AND v.nivel IN ('warn','error')) dudas
+        FROM alze.reporte r
+        WHERE r.fecha BETWEEN %s AND %s AND (%s::text IS NULL OR r.unidad_id = %s::text)
+        ORDER BY r.fecha, r.unidad_id""", (r["desde"], r["hasta"], ambito(u), ambito(u)))
+    q = f"desde={r['desde']}&hasta={r['hasta']}"
+    col = "semana_iso" if por_semanas else "fecha"
+    return plantillas.TemplateResponse(request, "reporte_semana.html", ctx(
+        request, u, rango=r, titulos=titulos, renglones=renglones, totales=totales, gran=gran,
+        por_semanas=por_semanas, reportes=reportes, posibles=posibles, con_hoja=con_hoja,
+        sin_firmar=sum(1 for f in universo if not f["firmado"]), universo=len(universo),
+        excel_url=f"/tablero/pivote.xlsx?fila=unidad_id&columna={col}&medida=piezas_total&{q}",
+        dinamica_url=f"/tablero/pivote?fila=unidad_id&columna={col}&medida=piezas_total&{q}",
+        exportar_url="/exportar",
+        puede_publicar="reportes.publicar" in u["permisos"]))

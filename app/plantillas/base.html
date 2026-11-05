@@ -5,13 +5,14 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🥚%3C/text%3E%3C/svg%3E">
 </head><body>
 <div class="barra"><div class="caja">
-  <a class="marca" href="/panel">ALZE <span>Avícola</span></a>
-  <nav>{% for m in menu %}<a href="{{ m.url }}" class="{% if ruta==m.url %}on{% endif %}">{{ m.texto }}</a>{% endfor %}</nav>
+  <a class="marca" href="/">ALZE <span>Avícola</span></a>
+  <nav aria-label="Menú principal">{% for g in menu %}{% if g.entradas|length == 1 %}<a href="{{ g.url }}" class="cab {% if g.on %}on{% endif %}"{% if g.on %} aria-current="page"{% endif %}>{{ g.grupo }}</a>{% else %}<div class="grupo"><a href="{{ g.url }}" class="cab {% if g.on %}on{% endif %}"{% if g.on %} aria-current="page"{% endif %}>{{ g.grupo }} <span class="flecha">▾</span></a><div class="sub">{% for e in g.entradas %}<a href="{{ e.url }}" class="{% if e.on %}on{% endif %}">{{ e.texto }}</a>{% endfor %}</div></div>{% endif %}{% endfor %}</nav>
   <div class="yo"><span><b>{{ u.nombre }}</b> · {{ u.rol_nombre }}</span>
     <form method="post" action="/salir" style="margin:0"><button class="sec mini">Salir</button></form>
   </div>
-</div></div>
+</div>{% if submenu %}<div class="pestanas">{% for e in submenu %}<a href="{{ e.url }}" class="{% if e.on %}on{% endif %}">{{ e.texto }}</a>{% endfor %}</div>{% endif %}</div>
 <div class="contenido">
+{% if menu_respaldo %}<div class="aviso w"><b>Menú de respaldo.</b> La tabla del menú está vacía o no respondió: se muestra lo mínimo. Se arregla en Catálogos → Menú de la aplicación.</div>{% endif %}
 {% if request.query_params.get('msg') %}<div class="aviso i">{{ request.query_params.get('msg') }}</div>{% endif %}
 {% block cuerpo %}{% endblock %}
 </div></body></html>
