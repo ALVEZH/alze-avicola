@@ -88,17 +88,17 @@ details{margin-bottom:10px}summary{cursor:pointer;font-weight:600;padding:6px 0}
 
 /* ---- menú por proceso (F9): grupos con despliegue al pasar el ratón o al enfocar; en el
    celular no hay hover, así que las entradas del grupo activo salen como pestañas abajo ---- */
-.barra nav .grupo{position:relative}
-.barra nav .grupo>a.cab{display:inline-flex;align-items:center;gap:4px}
-.barra nav .grupo>a.cab .flecha{font-size:10px;opacity:.6}
-.barra nav .grupo .sub{display:none;position:absolute;left:0;top:100%;min-width:220px;background:var(--sup);border:1px solid var(--rule);border-radius:7px;box-shadow:0 8px 24px rgba(20,30,41,.12);padding:6px;z-index:20;flex-direction:column;gap:1px}
-.barra nav .grupo:hover .sub,.barra nav .grupo:focus-within .sub{display:flex}
-.barra nav .grupo .sub a{display:block;padding:7px 10px;border-radius:5px;white-space:nowrap}
-.barra nav .grupo .sub a.on{background:var(--ac2);color:var(--ac);font-weight:600}
+.barra nav .mgrupo{position:relative}
+.barra nav .mgrupo>a.cab{display:inline-flex;align-items:center;gap:4px}
+.barra nav .mgrupo>a.cab .flecha{font-size:10px;opacity:.6}
+.barra nav .mgrupo .desplegable{display:none;position:absolute;left:0;top:100%;min-width:220px;background:var(--sup);border:1px solid var(--rule);border-radius:7px;box-shadow:0 8px 24px rgba(20,30,41,.12);padding:6px;z-index:20;flex-direction:column;gap:1px}
+.barra nav .mgrupo:hover .desplegable,.barra nav .mgrupo:focus-within .desplegable{display:flex}
+.barra nav .mgrupo .desplegable a{display:block;padding:7px 10px;border-radius:5px;white-space:nowrap}
+.barra nav .mgrupo .desplegable a.on{background:var(--ac2);color:var(--ac);font-weight:600}
 .pestanas{max-width:1180px;margin:0 auto;padding:6px 20px 0;display:flex;gap:2px;flex-wrap:wrap;border-top:1px solid var(--rule2)}
 .pestanas a{padding:6px 10px;border-radius:5px;text-decoration:none;color:var(--soft);font-size:13px}
 .pestanas a.on{color:var(--ac);font-weight:600;background:var(--ac2)}
-@media (hover:none){.barra nav .grupo .sub{display:none !important}}
+@media (hover:none){.barra nav .mgrupo .desplegable{display:none !important}}
 .semana{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-6px 0 18px}
 .semana .etq{font-weight:600;font-size:15px}
 .semana .nav{display:flex;gap:4px}
