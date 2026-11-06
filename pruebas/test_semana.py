@@ -10,6 +10,7 @@ que el menú tenga pocos grupos y que ninguna pantalla vieja se pierda; que el
 reporte del rango cuadre contra la base; que Consulta no gane ningún botón; y
 que si la tabla del menú se vacía, la aplicación siga en pie y lo diga.
 """
+import html as _html
 import re
 import sys
 from datetime import date, datetime, timedelta
@@ -155,7 +156,7 @@ def test_el_grupo_activo_se_marca_y_sus_pestanas_salen():
     assert 'class="cab on"' in t, "El grupo Reporte debe quedar marcado al estar en la tabla dinámica"
     assert '<div class="pestanas">' in t and 'href="/reporte"' in t
     t = c.get("/dia/2026-10-21").text
-    assert re.search(r'href="/semana" class="on"', t), "Un día cuelga de Semana"
+    assert 'href="/semana" class="cab on"' in t, "Un día cuelga de Semana"
 
 
 def test_la_ruta_vieja_de_dias_redirige_a_la_semana():
@@ -217,7 +218,7 @@ def test_el_reporte_del_rango_cuadra_con_la_base():
         hojas = cx.execute("SELECT count(*) FROM alze.reporte WHERE fecha BETWEEN %s AND %s",
                            (desde, hasta)).fetchone()[0]
     c, _ = entrar("pr_cons")
-    t = c.get(f"/reporte?desde={desde}&hasta={hasta}").text
+    t = _html.unescape(c.get(f"/reporte?desde={desde}&hasta={hasta}").text)
     assert f"{gran:,}" in t, "El gran total no es la suma del universo"
     assert f"{s09:,}" in t, "El total de S09 no cuadra"
     assert f"{hojas} hoja(s) leídas en el rango" in t
