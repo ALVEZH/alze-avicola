@@ -6,7 +6,7 @@
 </head><body>
 <div class="barra"><div class="caja">
   <a class="marca" href="/">ALZE <span>Avícola</span></a>
-  <nav aria-label="Menú principal">{% for g in menu %}{% if g.entradas|length == 1 %}<a href="{{ g.url }}" class="cab {% if g.on %}on{% endif %}"{% if g.on %} aria-current="page"{% endif %}>{{ g.grupo }}</a>{% else %}<div class="grupo"><a href="{{ g.url }}" class="cab {% if g.on %}on{% endif %}"{% if g.on %} aria-current="page"{% endif %}>{{ g.grupo }} <span class="flecha">▾</span></a><div class="sub">{% for e in g.entradas %}<a href="{{ e.url }}" class="{% if e.on %}on{% endif %}">{{ e.texto }}</a>{% endfor %}</div></div>{% endif %}{% endfor %}</nav>
+  <nav aria-label="Menú principal">{% for g in menu %}{% if g.entradas|length == 1 %}<a href="{{ g.url }}" class="cab {% if g.on %}on{% endif %}"{% if g.on %} aria-current="page"{% endif %}>{{ g.grupo }}</a>{% else %}<div class="mgrupo"><a href="{{ g.url }}" class="cab {% if g.on %}on{% endif %}"{% if g.on %} aria-current="page"{% endif %}>{{ g.grupo }} <span class="flecha">▾</span></a><div class="desplegable">{% for e in g.entradas %}<a href="{{ e.url }}" class="{% if e.on %}on{% endif %}">{{ e.texto }}</a>{% endfor %}</div></div>{% endif %}{% endfor %}</nav>
   <div class="yo"><span><b>{{ u.nombre }}</b> · {{ u.rol_nombre }}</span>
     <form method="post" action="/salir" style="margin:0"><button class="sec mini">Salir</button></form>
   </div>
