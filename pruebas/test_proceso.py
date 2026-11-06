@@ -220,7 +220,7 @@ def test_ninguna_pantalla_del_sistema_devuelve_error():
         c, _ = entrar(perfil)
         for ruta in rutas:
             r = c.get(ruta, follow_redirects=False)
-            if r.status_code not in (200, 303, 403):
+            if r.status_code not in (200, 301, 303, 403):
                 fallos.append(f"{perfil} {ruta} -> {r.status_code}")
     assert not fallos, "Pantallas rotas: " + "; ".join(fallos)
 

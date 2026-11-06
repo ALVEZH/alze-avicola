@@ -112,11 +112,12 @@ def test_la_semana_es_lo_primero_del_menu_y_el_tablero_sigue_ahi():
 
 
 # ================================================= 2 y 3 · el flujo diario
-def test_la_lista_de_dias_abre():
+def test_la_lista_de_dias_vive_en_la_semana():
+    """Desde F9 la lista de días es la semana; la ruta vieja lleva ahí y el texto sigue."""
     c, _ = entrar("pr_oper")
     r = c.get("/dia", follow_redirects=False)
-    assert r.status_code == 200
-    assert "Cotejar y firmar son dos actos distintos" in r.text
+    assert r.status_code == 301 and r.headers["location"] == "/semana"
+    assert "Cotejar y firmar son dos actos distintos" in c.get("/semana").text
 
 
 def test_el_dia_muestra_sus_reportes_y_su_avance(dia_limpio):
