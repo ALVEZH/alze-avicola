@@ -55,7 +55,8 @@ def rep_estado():
 # ================================================================== la cola
 def test_la_cola_abre_y_ordena_por_errores():
     c, _ = entrar("pr_oper")
-    r = c.get("/validacion", follow_redirects=False)
+    # desde F10 las Dudas trabajan por rango: se pide el día de la hoja de prueba, con todas
+    r = c.get("/validacion?desde=2026-08-07&hasta=2026-08-07&todo=1", follow_redirects=False)
     assert r.status_code == 200
     assert REP in r.text
 

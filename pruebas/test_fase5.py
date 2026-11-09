@@ -78,7 +78,7 @@ def test_la_guia_abre_y_trae_las_capturas():
     c, _ = entrar("pr_oper")
     r = c.get("/guia", follow_redirects=False)
     assert r.status_code == 200
-    assert "/estaticos/capturas/tablero.png" in r.text
+    assert "/estaticos/capturas/semana.png" in r.text
     assert "captura real" in r.text
 
 
