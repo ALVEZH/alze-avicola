@@ -27,7 +27,7 @@ leyeron, las dudas que alguien tiene que resolver y el reporte. Cada número lle
     <div class="num">2 · Se leyeron</div><div class="tit">Hojas</div>
     <div class="n">{{ tot.reportes }}</div>
     <div class="det">{% if lectura_activa %}la lectura automática está encendida{% else %}la lectura automática está <b>apagada</b>{% endif %}</div></a>
-  <a class="paso {% if tot.dudas or tot.por_cotejar %}wa{% elif tot.reportes %}ok{% else %}gr{% endif %}" href="/validacion">
+  <a class="paso {% if tot.dudas or tot.por_cotejar %}wa{% elif tot.reportes %}ok{% else %}gr{% endif %}" href="/validacion?semana={{ rango.desde }}">
     <div class="num">3 · Por resolver</div><div class="tit">Dudas</div>
     <div class="n">{{ tot.dudas }}</div>
     <div class="det">{{ tot.por_cotejar }} hoja(s) sin cotejar · {{ tot.cotejados }} cotejadas</div></a>
@@ -44,6 +44,10 @@ van a pasar al paso 2 solas.
 <button class="mini">Leer las pendientes ahora</button></form>
 <span class="ayuda">· o se enciende en <a href="/tareas">Tareas programadas</a> para que lea sola</span>
 {% else %}Sistemas la enciende en Tareas programadas.{% endif %}</div>
+{% endif %}
+
+{% if alertas %}
+<p class="ayuda" style="margin:-4px 0 14px"><b>Alertas:</b> {{ alertas.encendidas }} de {{ alertas.total }} encendidas · {{ alertas.enviadas }} aviso(s) enviados en esta semana · <a href="/alertas">ver</a></p>
 {% endif %}
 
 <h2>Día por día</h2>

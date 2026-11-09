@@ -237,6 +237,10 @@ def _armar_menu(entradas, u, ruta=None):
     if ruta:
         if ruta.startswith("/dia/"):
             ruta = "/semana"
+        # El día (qué dijo el papel / cómo vamos) cuelga de Reporte desde que el
+        # tablero dejó de ser entrada del menú (9-nov-2026): es una pestaña del día.
+        if ruta == "/tablero" or ruta.startswith("/reporte/dia/"):
+            ruta = "/reporte"
         mejor = None
         for g in grupos:
             for e in g["entradas"]:
@@ -1241,23 +1245,67 @@ def _reprocesar(reporte_id):
 
 
 @app.get("/validacion", response_class=HTMLResponse)
-def cola_validacion(request: Request, u=Depends(requiere("reportes.ver"))):
+def cola_validacion(request: Request, semana: str = None, desde: str = None, hasta: str = None,
+                    todo: str = "", u=Depends(requiere("reportes.ver"))):
+    """
+    Las dudas de la semana (desde el 9-nov-2026). Antes era una cola plana con
+    todas las hojas de la historia; ahora trabaja con el mismo rango que
+    /semana, agrupada por día, y por omisión enseña sólo lo que falta: hojas
+    sin cotejar, con dudas abiertas o sin firmar. Lo pendiente de otras fechas
+    no se esconde: se cuenta y se liga, para que nada se quede atrás.
+    """
+    r = _rango(semana, desde, hasta)
+    ver_todo = todo == "1"
     filas = todos("""
         SELECT r.reporte_id, r.unidad_id, un.nombre unidad, r.fecha, r.estado,
-               r.n_casetas_leidas, r.archivo_canonico, r.archivo_origen,
+               r.n_casetas_leidas, r.cotejado_en, r.cotejado_por,
                COUNT(*) FILTER (WHERE v.nivel='error' AND NOT v.resuelta) errores,
                COUNT(*) FILTER (WHERE v.nivel='warn'  AND NOT v.resuelta) avisos,
-               COUNT(*) FILTER (WHERE v.nivel='no_verificable' AND NOT v.resuelta) no_verif,
-               CURRENT_DATE - r.fecha dias
+               COUNT(*) FILTER (WHERE v.nivel='no_verificable' AND NOT v.resuelta) no_verif
         FROM alze.reporte r
         JOIN alze.dim_unidad un ON un.unidad_id = r.unidad_id
         LEFT JOIN alze.validacion v ON v.reporte_id = r.reporte_id
-        WHERE (%s::text IS NULL OR r.unidad_id = %s::text)
+        WHERE r.fecha BETWEEN %s AND %s
+          AND (%s::text IS NULL OR r.unidad_id = %s::text)
         GROUP BY r.reporte_id, r.unidad_id, un.nombre, r.fecha, r.estado,
-                 r.n_casetas_leidas, r.archivo_canonico, r.archivo_origen
-        ORDER BY (r.estado='validado'), errores DESC, r.fecha DESC
-    """, (u["unidad_id"], u["unidad_id"]))
-    return plantillas.TemplateResponse(request, "cola.html", ctx(request, u, filas=filas))
+                 r.n_casetas_leidas, r.cotejado_en, r.cotejado_por
+        ORDER BY r.fecha, (r.estado='validado'), errores DESC, r.unidad_id
+    """, (r["desde"], r["hasta"], ambito(u), ambito(u)))
+    for f in filas:
+        f["pendiente"] = bool(f["estado"] != "validado" or f["errores"] or f["avisos"])
+    por_dia = {x["fecha"]: x for x in todos(
+        "SELECT * FROM alze.v_dia WHERE fecha BETWEEN %s AND %s", (r["desde"], r["hasta"]))}
+    dias = []
+    for i in range(r["dias"]):
+        f = r["desde"] + _td(days=i)
+        del_dia = [x for x in filas if x["fecha"] == f]
+        d = por_dia.get(f) or {}
+        if not del_dia and not d.get("sin_leer"):
+            continue
+        dias.append({
+            "fecha": f, "nombre": DIAS_ES[f.weekday()], "total": len(del_dia),
+            "hojas": [x for x in del_dia if ver_todo or x["pendiente"]],
+            "pendientes": sum(1 for x in del_dia if x["pendiente"]),
+            "sin_cotejar": sum(1 for x in del_dia if not x["cotejado_en"]),
+            "dudas": sum((x["errores"] or 0) + (x["avisos"] or 0) for x in del_dia),
+            "cerrado": bool(d.get("cerrado")), "sin_leer": d.get("sin_leer", 0) or 0,
+            "hoy": f == r["hoy"], "futuro": f > r["hoy"]})
+    otras = uno("""
+        SELECT count(*) n, min(r.fecha) desde, max(r.fecha) hasta FROM alze.reporte r
+        WHERE r.fecha NOT BETWEEN %s AND %s
+          AND (%s::text IS NULL OR r.unidad_id = %s::text)
+          AND (r.estado <> 'validado' OR EXISTS (
+                SELECT 1 FROM alze.validacion v WHERE v.reporte_id = r.reporte_id
+                  AND NOT v.resuelta AND v.nivel IN ('error','warn')))""",
+        (r["desde"], r["hasta"], ambito(u), ambito(u)))
+    tot = {"hojas": len(filas), "pendientes": sum(1 for x in filas if x["pendiente"]),
+           "sin_cotejar": sum(1 for x in filas if not x["cotejado_en"]),
+           "dudas": sum((x["errores"] or 0) + (x["avisos"] or 0) for x in filas),
+           "firmadas": sum(1 for x in filas if x["estado"] == "validado")}
+    return plantillas.TemplateResponse(request, "cola.html", ctx(
+        request, u, rango=r, dias=dias, tot=tot, ver_todo=ver_todo, otras=otras,
+        puede_cotejar="reportes.corregir" in u["permisos"],
+        puede_firmar="reportes.validar" in u["permisos"]))
 
 
 @app.get("/validacion/{reporte_id}", response_class=HTMLResponse)
@@ -3400,6 +3448,27 @@ def ver_reportes_publicados(request: Request, u=Depends(requiere("reportes.ver")
         tamano_max=config_int("reportes.tamano_max_mb", 25)))
 
 
+def _guardar_publicado(nombre, datos, titulo, descripcion, usuario):
+    """
+    Deja el archivo en disco y lo registra. Lo usan la carga a mano y el botón
+    «Publicar» del reporte del rango. En disco va por su huella: el nombre que
+    alguien escribió nunca llega al sistema de archivos.
+    """
+    ext = os.path.splitext(nombre)[1].lower().lstrip(".")
+    huella = hashlib.sha256(datos).hexdigest()
+    os.makedirs(CARPETA_REPORTES, exist_ok=True)
+    ruta = os.path.join(CARPETA_REPORTES, f"{huella}.{ext}")
+    if not os.path.isfile(ruta):
+        with open(ruta, "wb") as fh:
+            fh.write(datos)
+        os.chmod(ruta, 0o440)
+    fila = uno("""INSERT INTO app.reporte_publicado
+                    (titulo,descripcion,nombre,ruta,bytes,huella,subido_por)
+                  VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING archivo_id""",
+               (titulo, descripcion, nombre, ruta, len(datos), huella, usuario))
+    return fila["archivo_id"]
+
+
 @app.post("/reportes/publicados")
 async def publicar_reportes(request: Request, u=Depends(requiere("reportes.publicar"))):
     formulario = await request.form()
@@ -3424,19 +3493,8 @@ async def publicar_reportes(request: Request, u=Depends(requiere("reportes.publi
         if len(datos) > maximo:
             rechazos.append(f"{nombre}: pesa más de {maximo // 1024 // 1024} MB")
             continue
-        huella = hashlib.sha256(datos).hexdigest()
-        # En disco va por su huella: el nombre que alguien escribió nunca llega al sistema de archivos.
-        ruta = os.path.join(CARPETA_REPORTES, f"{huella}.{ext}")
-        if not os.path.isfile(ruta):
-            with open(ruta, "wb") as fh:
-                fh.write(datos)
-            os.chmod(ruta, 0o440)
-        fila = uno("""INSERT INTO app.reporte_publicado
-                        (titulo,descripcion,nombre,ruta,bytes,huella,subido_por)
-                      VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING archivo_id""",
-                   (titulo or os.path.splitext(nombre)[0], descripcion, nombre, ruta,
-                    len(datos), huella, u["usuario"]))
-        publicados.append(fila["archivo_id"])
+        publicados.append(_guardar_publicado(nombre, datos, titulo or os.path.splitext(nombre)[0],
+                                             descripcion, u["usuario"]))
     auditar(u, "reportes_publicar", "reporte_publicado", None,
             despues={"publicados": publicados, "rechazados": rechazos}, ip=ip_de(request))
     msg = f"{len(publicados)} archivo(s) publicados."
@@ -3570,8 +3628,17 @@ def ver_semana(request: Request, semana: str = None, u=Depends(requiere("reporte
     tot["cerrados"] = sum(1 for x in dias if x["cerrado"])
     tot["por_cotejar"] = tot["reportes"] - tot["cotejados"]
     tarea = uno("SELECT activa FROM app.tarea WHERE tarea_id='interpretar_imagenes'")
+    # Las alertas a la vista, para quien puede verlas: cuántas vigilan y cuántos
+    # avisos reales salieron en la semana. Lo demás sigue en Administración.
+    alertas = None
+    if "alertas.ver" in u["permisos"]:
+        alertas = uno("""SELECT (SELECT count(*) FROM app.alerta WHERE activa) encendidas,
+                                (SELECT count(*) FROM app.alerta) total,
+                                (SELECT count(*) FROM app.alerta_enviada
+                                  WHERE NOT simulada AND momento::date BETWEEN %s AND %s) enviadas""",
+                      (r["desde"], r["hasta"]))
     return plantillas.TemplateResponse(request, "semana.html", ctx(
-        request, u, rango=r, dias=dias, tot=tot,
+        request, u, rango=r, dias=dias, tot=tot, alertas=alertas,
         lectura_activa=bool(tarea and tarea["activa"]),
         puede_leer="sistema.ejecutar" in u["permisos"]))
 
@@ -3671,3 +3738,37 @@ def reporte_del_rango(request: Request, semana: str = None, desde: str = None, h
         dinamica_url=f"/tablero/pivote?fila=unidad_id&columna={col}&medida=piezas_total&{q}",
         exportar_url="/exportar",
         puede_publicar="reportes.publicar" in u["permisos"]))
+
+
+@app.post("/reporte/publicar")
+async def publicar_reporte_del_rango(request: Request, u=Depends(requiere("reportes.publicar"))):
+    """
+    Publica el reporte del rango sin salir de la pantalla: el mismo Excel de la
+    tabla dinámica (piezas por sección y día, más el universo del que salió)
+    queda en Reportes publicados con un título que dice de qué semana es.
+    """
+    import exportador
+    d = await request.form()
+    r = _rango(d.get("semana"), d.get("desde"), d.get("hasta"))
+    universo = _universo(r["desde"], r["hasta"], False, ambito(u))
+    if not universo:
+        return RedirectResponse(f"/reporte?desde={r['desde']}&hasta={r['hasta']}&msg=No hay ninguna "
+                                "hoja leída en este rango: no hay nada que publicar.", 303)
+    columna = "semana_iso" if r["dias"] > 14 else "fecha"
+    pivote = pivotar(universo, "unidad_id", columna, "piezas_total")
+    datos = exportador.libro_pivote(universo, pivote, DIMENSIONES, MEDIDAS, "unidad_id", columna,
+                                    "piezas_total", r["desde"], r["hasta"], False)
+    etiqueta = r["etiqueta"]
+    titulo = "Producción · " + etiqueta[0].lower() + etiqueta[1:]
+    sin_firmar = sum(1 for f in universo if not f["firmado"])
+    descripcion = (f"Piezas por sección y {'semana' if columna == 'semana_iso' else 'día'}, "
+                   f"del {r['desde']} al {r['hasta']}. {len(universo)} renglones (parvada × día)"
+                   + (f", {sin_firmar} sin firmar (provisionales)." if sin_firmar else ", todos firmados.")
+                   + " Publicado desde el reporte.")
+    nombre = f"ALZE-produccion-{r['desde']}-a-{r['hasta']}.xlsx"
+    aid = _guardar_publicado(nombre, datos, titulo, descripcion, u["usuario"])
+    auditar(u, "reportes_publicar", "reporte_publicado", str(aid),
+            despues={"desde": str(r["desde"]), "hasta": str(r["hasta"]), "renglones": len(universo),
+                     "sin_firmar": sin_firmar}, ip=ip_de(request))
+    return RedirectResponse(f"/reportes/publicados?msg=Publicado «{titulo}». "
+                            "Ya lo puede descargar quien tenga acceso.", 303)

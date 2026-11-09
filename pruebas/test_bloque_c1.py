@@ -43,9 +43,11 @@ def test_sin_sesion_no_hay_tablero():
     assert r.status_code == 303
 
 
-def test_el_tablero_esta_en_la_navegacion():
+def test_el_tablero_sigue_abriendo_como_pestana_del_dia():
+    """Desde F10 (9-nov-2026) el tablero no es entrada del menú: se llega desde el día."""
     c, _ = entrar("pr_cons")
-    assert 'href="/tablero"' in c.get("/panel").text
+    assert 'href="/tablero"' not in c.get("/panel").text
+    assert c.get("/tablero", follow_redirects=False).status_code == 200
 
 
 # ============================================== lo que NO debe hacer

@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block titulo %}{{ dia }}{% endblock %}{% block cuerpo %}
-<p class="ayuda"><a href="/dia">Día a día</a> / {{ dia.strftime('%d/%m/%Y') }}</p>
+<p class="ayuda"><a href="/semana?semana={{ dia }}">Semana</a> / <a href="/validacion?semana={{ dia }}">Dudas</a> / {{ dia.strftime('%d/%m/%Y') }}</p>
 <h1>{{ dia|fecha_larga }}</h1>
 
 {% if resumen and resumen.cerrado %}

@@ -1,9 +1,15 @@
 {% extends "base.html" %}{% block titulo %}Reporte {{ dia }}{% endblock %}{% block cuerpo %}
-<p class="ayuda"><a href="/dia">Día a día</a> / <a href="/dia/{{ dia }}">{{ dia.strftime('%d/%m/%Y') }}</a> / Reporte</p>
+<p class="ayuda"><a href="/semana?semana={{ dia }}">Semana</a> / <a href="/reporte?semana={{ dia }}">Reporte</a> / {{ dia.strftime('%d/%m/%Y') }}</p>
 <h1>Reporte de producción diaria</h1>
 <p class="sub">{{ dia|fecha_larga }} · Unión Agropecuaria ALZE.
 Es el mismo contenido del formato de papel, con lo que el sistema tiene capturado. El tablero
 responde «cómo vamos»; este reporte responde «qué dijo el papel de este día».</p>
+<p style="margin:-6px 0 14px;display:flex;gap:8px;flex-wrap:wrap">
+  <a class="boton  mini" href="/reporte/dia/{{ dia }}">Qué dijo el papel</a>
+  <a class="boton sec mini" href="/tablero?fecha={{ dia }}">Cómo vamos</a>
+  <a class="boton sec mini" href="/dia/{{ dia }}">Cotejar y firmar</a>
+  <a class="boton sec mini" href="/tablero/pivote">Tabla dinámica</a>
+</p>
 
 {% if provisional %}
 <div class="aviso w"><b>Reporte provisional.</b> Al menos un renglón no está firmado por Control de

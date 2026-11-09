@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block titulo %}{{ rep.reporte_id }}{% endblock %}{% block cuerpo %}
 {% if paso %}
-<p class="ayuda"><a href="/dia">Día a día</a> / <a href="/dia/{{ paso.dia }}">{{ paso.dia.strftime('%d/%m/%Y') }}</a> / cotejar</p>
+<p class="ayuda"><a href="/semana?semana={{ paso.dia }}">Semana</a> / <a href="/validacion?semana={{ paso.dia }}">Dudas</a> / <a href="/dia/{{ paso.dia }}">{{ paso.dia.strftime('%d/%m/%Y') }}</a> / cotejar</p>
 <div class="tarjeta" style="border-color:var(--acento);margin-bottom:18px">
   <b>Paso {{ paso.n or '?' }} de {{ paso.total }}</b> &middot;
   {{ paso.cotejados }} de {{ paso.total }} cotejados en este día.
@@ -9,7 +9,7 @@
   lecturas no coincidieron. Cuando quede bien, da OK: eso <b>no firma nada</b> todavía.</div>
 </div>
 {% else %}
-<p class="ayuda"><a href="/validacion">Cola de validación</a> / {{ rep.reporte_id }}</p>
+<p class="ayuda"><a href="/validacion?semana={{ rep.fecha }}">Dudas</a> / {{ rep.reporte_id }}</p>
 {% endif %}
 <h1>{{ rep.unidad }} &middot; {{ rep.fecha.strftime('%d/%m/%Y') }}</h1>
 <p class="sub">

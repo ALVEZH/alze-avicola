@@ -141,7 +141,7 @@ def test_ninguna_pantalla_vieja_se_pierde():
     c, _ = entrar("pr_oper")
     html = c.get("/panel").text
     for ruta in ("/imagenes", "/calidad", "/interpretacion", "/reportes", "/tareas", "/validacion",
-                 "/reporte", "/tablero", "/tablero/pivote", "/exportar", "/reportes/publicados",
+                 "/reporte", "/tablero/pivote", "/exportar", "/reportes/publicados",
                  "/catalogos", "/configuracion", "/usuarios", "/personas", "/roles", "/alertas",
                  "/auditoria", "/guia", "/manual", "/wiki", "/panel"):
         assert f'href="{ruta}"' in html, f"{ruta} ya no está en la navegación"

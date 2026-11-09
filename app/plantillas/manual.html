@@ -1,5 +1,13 @@
 {% extends "base.html" %}{% block titulo %}Manual{% endblock %}{% block cuerpo %}
 <h1>Manual</h1><p class="sub">Cómo funciona el sistema y por qué está hecho así.</p>
+<h2>El menú sigue el proceso</h2>
+<div class="tarjeta"><p class="ayuda">Desde noviembre de 2026 el menú tiene siete grupos y van en el orden del
+trabajo: <b>Semana</b> (el inicio: la semana en curso, lunes a domingo, con los cuatro pasos) →
+<b>Fotos</b> (las que llegaron y su calidad) → <b>Lectura</b> (la lectura automática, las hojas leídas y
+su horario) → <b>Dudas</b> (lo que todavía necesita a alguien, día por día: cotejar, cerrar y firmar) →
+<b>Reporte</b> (el reporte de la semana con filtro de días, la tabla dinámica, el Excel y lo publicado).
+<b>Administración</b> y <b>Ayuda</b> van al final. El menú vive en Catálogos → Menú de la aplicación:
+cambiar un nombre o mover una pantalla no requiere publicar nada.</p></div>
 <h2>Conceptos que hay que tener claros</h2>
 <div class="tarjeta">
 <details open><summary>La parvada es la unidad de análisis</summary>
@@ -33,13 +41,13 @@ valores que se leyeron, para que una persona decida viendo la foto. Nunca se esc
 Cuesta el doble y es la diferencia entre un dato confiable y uno probable.</p></details>
 <details><summary>Cuándo corre</summary>
 <p class="ayuda">Corre sola en el horario configurado en la tarea programada, y se puede disparar a mano
-desde <a href="/interpretacion">Interpretación</a> con el botón «Interpretar las pendientes» —eso sirve
+desde <a href="/interpretacion">Lectura de las hojas</a> con el botón «Interpretar las pendientes» —eso sirve
 para recuperar un horario que no corrió. Nunca corre dos veces al mismo tiempo. Cada corrida toma como
 tope el número de fotos configurado, para que un error no se coma el presupuesto de un jalón.</p></details>
 <details><summary>Cuánto cuesta</summary>
 <p class="ayuda">Cada lectura queda registrada con su modelo, sus tokens, su costo en dólares y su
 tiempo. El gasto del día y el de los últimos 30 días están arriba en la pantalla de
-<a href="/interpretacion">Interpretación</a>. Si el gasto del día pasa del aviso configurado, la
+<a href="/interpretacion">Lectura de las hojas</a>. Si el gasto del día pasa del aviso configurado, la
 pantalla lo marca; no detiene nada, solo avisa. El costo depende de tres cosas: el modelo elegido, el
 esfuerzo de razonamiento y si la doble lectura está activada.</p></details>
 <details><summary>Qué pasa cuando algo falla</summary>
@@ -58,7 +66,7 @@ ilegible, esas piezas aparecen como «sin desglosar», no repartidas a ojo.</p><
 <h2>El horario: cuándo corre sola</h2>
 <div class="tarjeta">
 <details open><summary>El horario vive en la aplicación, no en el servidor</summary>
-<p class="ayuda">Se cambia desde <a href="/tareas">Tareas</a>, con perfil de operador o root. La razón es
+<p class="ayuda">Se cambia desde <a href="/tareas">Tareas programadas</a>, con perfil de operador o root. La razón es
 sencilla: quien decide a qué hora se leen las fotos es Control de Producción, no quien tiene acceso de
 root al servidor. Un horario que solo se puede cambiar por SSH es un horario que en la práctica nadie
 cambia. Se puede programar <b>a horas fijas del día</b> (07:00, 13:00, 19:00) o <b>cada tantos
@@ -81,7 +89,7 @@ atrasada más de 12 horas: repetir lecturas viejas cuesta dinero y no aporta nad
 prioridad baja y entrada/salida en modo ocioso. Interpretar fotos nunca compite con Odoo ni deja lenta la pantalla
 de captura: si el servidor está ocupado, la tarea espera.</p></details>
 <details><summary>Toda corrida deja rastro</summary>
-<p class="ayuda">La bitácora de <a href="/tareas">Tareas</a> guarda de cada corrida: cuándo empezó,
+<p class="ayuda">La bitácora de <a href="/tareas">Tareas programadas</a> guarda de cada corrida: cuándo empezó,
 cuánto duró, cuántas fotos transcribió, cuántas fallaron, cuánto costó, quién la disparó y el mensaje
 del resultado. Las <b>omitidas también se registran</b>: saber que algo no corrió es tan importante
 como saber que corrió.</p></details>
@@ -89,7 +97,7 @@ como saber que corrió.</p></details>
 <h2>Calidad de foto y P-25</h2>
 <div class="tarjeta">
 <details open><summary>Qué mide y qué no</summary>
-<p class="ayuda">La pantalla de <a href="/calidad">Calidad de foto</a> mide <b>dos cosas separadas</b>.
+<p class="ayuda">La pantalla de <a href="/calidad">Calidad de las fotos</a> mide <b>dos cosas separadas</b>.
 La <b>calidad técnica</b> —resolución y nitidez— se calcula al recibir la foto, no cuesta nada y sirve
 aunque la interpretación nunca corra sobre ella. La <b>calidad de lectura</b> es en cuántas celdas las
 dos lecturas independientes no coincidieron, y solo existe si la foto ya se leyó. Una foto puede estar
@@ -99,7 +107,7 @@ nítida y aun así no dejarse leer porque la letra está encimada, y al revés.<
 —megapíxeles mínimos, nitidez mínima y celdas en duda tolerables— se ajustan en Configuración. Una foto
 que no se pudo medir queda en blanco, no en cero: «no se pudo medir» y «pésima» no son lo mismo.</p></details>
 <details><summary>Marcar a mano lo que la máquina no ve</summary>
-<p class="ayuda">En <a href="/imagenes">Imágenes</a>, el botón <b>«No se lee»</b> marca una foto como
+<p class="ayuda">En <a href="/imagenes">Fotos que llegaron</a>, el botón <b>«No se lee»</b> marca una foto como
 ilegible. Es un juicio de una persona, así que queda en la auditoría con su nombre. Una foto que ya
 produjo un reporte no se puede marcar así: si el reporte está mal, se corrige en Validación.</p></details>
 <details><summary>Para qué sirve: P-25</summary>
