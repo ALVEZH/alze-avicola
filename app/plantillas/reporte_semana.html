@@ -33,6 +33,9 @@ Un día sin hoja no es un día sin producción: es una foto que no llegó o no s
   <a class="boton sec mini" href="{{ dinamica_url }}">Abrir en la tabla dinámica</a>
   <a class="boton sec mini" href="{{ exportar_url }}">Libro por sección</a>
   <a class="boton sec mini" href="/reportes/publicados">Reportes publicados</a>
+  {% if puede_publicar %}<form method="post" action="/reporte/publicar" style="display:inline;margin:0">
+    <input type="hidden" name="desde" value="{{ rango.desde }}"><input type="hidden" name="hasta" value="{{ rango.hasta }}">
+    <button class="mini">Publicar este reporte</button></form>{% endif %}
 </p>
 
 <h2>Piezas por sección y {% if por_semanas %}semana{% else %}día{% endif %}</h2>

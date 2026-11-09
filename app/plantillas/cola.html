@@ -1,19 +1,84 @@
-{% extends "base.html" %}{% block titulo %}Validación{% endblock %}{% block cuerpo %}
-<h1>Cola de validación</h1>
-<p class="sub">Ordenada por errores abiertos: primero lo que más riesgo tiene.
-Ningún dato es real hasta que se firma aquí.</p>
-<div class="tabla"><table><thead><tr><th>Reporte</th><th>Unidad</th><th>Fecha</th>
-<th class="n">Errores</th><th class="n">Avisos</th><th class="n">Días</th><th>Estado</th><th></th></tr></thead><tbody>
-{% for f in filas %}<tr>
-<td><code>{{ f.reporte_id }}</code></td><td>{{ f.unidad }}</td>
-<td>{{ f.fecha.strftime('%d/%m/%Y') }}</td>
+{% extends "base.html" %}{% block titulo %}Dudas{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/semana{% if rango.es_semana %}?semana={{ rango.desde }}{% endif %}">Semana</a> / Dudas</p>
+<h1>Dudas por resolver</h1>
+<p class="sub">{{ rango.etiqueta }} · las hojas que todavía necesitan a alguien: sin cotejar, con dudas
+abiertas o sin firmar. Se trabaja día por día: primero se coteja cada hoja contra su foto, y con el día
+completo se cierra y se firma. Ningún dato es real hasta que se firma.</p>
+
+<div class="semana">
+  {% if rango.es_semana %}<div class="nav">
+    <a class="boton sec mini" href="/validacion?semana={{ rango.anterior }}{% if ver_todo %}&todo=1{% endif %}">&#9664; Semana anterior</a>
+    {% if not rango.es_la_actual %}<a class="boton sec mini" href="/validacion{% if ver_todo %}?todo=1{% endif %}">Esta semana</a>{% endif %}
+    <a class="boton sec mini" href="/validacion?semana={{ rango.siguiente }}{% if ver_todo %}&todo=1{% endif %}">Semana siguiente &#9654;</a>
+  </div>{% else %}<a class="boton sec mini" href="/validacion">Esta semana</a>{% endif %}
+  <form method="get" action="/validacion" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+    <label class="ayuda" style="margin:0">Otro rango: del</label>
+    <input type="date" name="desde" class="ed" value="{{ rango.desde }}" style="width:150px">
+    <label class="ayuda" style="margin:0">al</label>
+    <input type="date" name="hasta" class="ed" value="{{ rango.hasta }}" style="width:150px">
+    {% if ver_todo %}<input type="hidden" name="todo" value="1">{% endif %}
+    <button class="sec mini">Ver</button>
+  </form>
+</div>
+
+<div class="rejilla">
+<div class="dato"><div class="t">Hojas leídas</div><div class="n">{{ tot.hojas }}</div></div>
+<div class="dato {% if tot.sin_cotejar %}wa{% elif tot.hojas %}ok{% endif %}"><div class="t">Sin cotejar</div><div class="n">{{ tot.sin_cotejar }}</div></div>
+<div class="dato {% if tot.dudas %}wa{% elif tot.hojas %}ok{% endif %}"><div class="t">Dudas abiertas</div><div class="n">{{ tot.dudas }}</div></div>
+<div class="dato"><div class="t">Firmadas</div><div class="n">{{ tot.firmadas }} <span class="ayuda">de {{ tot.hojas }}</span></div></div>
+</div>
+
+<p class="ayuda" style="margin:-4px 0 14px">
+{% if ver_todo %}Se muestran <b>todas</b> las hojas del rango, también las firmadas.
+  <a href="/validacion?desde={{ rango.desde }}&hasta={{ rango.hasta }}">Ver sólo lo que falta</a>
+{% else %}Se muestra <b>sólo lo que falta</b> ({{ tot.pendientes }} de {{ tot.hojas }}).
+  <a href="/validacion?desde={{ rango.desde }}&hasta={{ rango.hasta }}&todo=1">Ver todas las hojas del rango</a>{% endif %}
+</p>
+
+{% if otras and otras.n %}
+<div class="aviso w"><b>{{ otras.n }} hoja(s) de otras fechas siguen pendientes</b>
+(del {{ otras.desde.strftime('%d/%m/%Y') }} al {{ otras.hasta.strftime('%d/%m/%Y') }}).
+<a href="/validacion?desde={{ otras.desde }}&hasta={{ otras.hasta }}">Verlas</a>.</div>
+{% endif %}
+
+{% for d in dias %}
+<h2 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+  <span>{{ d.nombre|capitalize }} {{ d.fecha.strftime('%d/%m/%Y') }}</span>
+  {% if d.hoy %}<span class="eti gr">hoy</span>{% endif %}
+  {% if d.cerrado %}<span class="eti ok">día cerrado</span>
+  {% elif d.total and d.sin_cotejar == 0 %}<span class="eti wa">listo para firmar</span>
+  {% elif d.total %}<span class="eti wa">{{ d.sin_cotejar }} sin cotejar</span>{% endif %}
+  {% if d.sin_leer %}<span class="eti wa">{{ d.sin_leer }} foto(s) sin leer</span>{% endif %}
+  <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+    {% if puede_cotejar and d.sin_cotejar %}<a class="boton mini" href="/dia/{{ d.fecha }}">Cotejar</a>{% endif %}
+    {% if puede_firmar and d.total and not d.cerrado and d.sin_cotejar == 0 %}<a class="boton mini" href="/dia/{{ d.fecha }}">Cerrar el día</a>{% endif %}
+    <a class="boton sec mini" href="/reporte/dia/{{ d.fecha }}">Reporte del día</a>
+  </span>
+</h2>
+<div class="tabla"><table><thead><tr><th>Sección</th><th>Hoja</th>
+<th class="n">Errores</th><th class="n">Avisos</th><th class="n">No verificable</th><th>Cotejo</th><th>Estado</th><th></th></tr></thead><tbody>
+{% for f in d.hojas %}<tr>
+<td><b>{{ f.unidad }}</b></td><td><code>{{ f.reporte_id }}</code></td>
 <td class="n">{% if f.errores %}<span class="eti er">{{ f.errores }}</span>{% else %}0{% endif %}</td>
 <td class="n">{% if f.avisos %}<span class="eti wa">{{ f.avisos }}</span>{% else %}0{% endif %}</td>
-<td class="n">{{ f.dias }}</td>
-<td>{% if f.estado=='validado' %}<span class="eti ok">validado</span>
-{% elif f.estado=='devuelto' %}<span class="eti er">devuelto</span>
+<td class="n">{{ f.no_verif or 0 }}</td>
+<td>{% if f.cotejado_en %}<span class="eti ok">cotejada</span> <span class="ayuda">{{ f.cotejado_por }}</span>{% else %}<span class="eti wa">sin cotejar</span>{% endif %}</td>
+<td>{% if f.estado=='validado' %}<span class="eti ok">firmada</span>
+{% elif f.estado=='devuelto' %}<span class="eti er">devuelta</span>
 {% else %}<span class="eti wa">{{ f.estado|replace('_',' ') }}</span>{% endif %}</td>
-<td style="text-align:right"><a class="boton sec mini" href="/validacion/{{ f.reporte_id }}">Abrir</a></td>
+<td style="text-align:right;white-space:nowrap">
+  {% if puede_cotejar and not f.cotejado_en %}<a class="boton mini" href="/validacion/{{ f.reporte_id }}?dia={{ d.fecha }}">Cotejar esta hoja</a>
+  {% else %}<a class="boton sec mini" href="/validacion/{{ f.reporte_id }}?dia={{ d.fecha }}">Abrir</a>{% endif %}</td>
 </tr>{% endfor %}
-{% if not filas %}<tr><td colspan="8" class="ayuda">No hay reportes en cola.</td></tr>{% endif %}
-</tbody></table></div>{% endblock %}
+{% if not d.hojas %}<tr><td colspan="8" class="ayuda">{% if d.total %}Las {{ d.total }} hoja(s) de este día ya están cotejadas y firmadas.{% else %}Este día no tiene ninguna hoja leída.{% endif %}</td></tr>{% endif %}
+</tbody></table></div>
+{% endfor %}
+
+{% if not dias %}
+<div class="aviso b">{% if tot.hojas %}Nada pendiente en este rango: las {{ tot.hojas }} hojas están cotejadas y firmadas.
+{% else %}No hay ninguna hoja leída en este rango. Las fotos que llegaron y lo que falta por leer se ven en
+<a href="/semana{% if rango.es_semana %}?semana={{ rango.desde }}{% endif %}">Semana</a>.{% endif %}</div>
+{% endif %}
+<p class="ayuda">Cotejar es comparar una hoja contra su foto y dar OK; firmar es cerrar el día completo. Son dos actos
+distintos a propósito: firmar hoja por hoja obliga a decidir sin ver el día entero.</p>
+{% endblock %}

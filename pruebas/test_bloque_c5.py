@@ -92,21 +92,25 @@ def test_sin_sesion_la_raiz_lleva_a_entrar():
     assert r.headers["location"] == "/entrar"
 
 
-def test_al_entrar_se_llega_al_tablero():
+def test_al_entrar_se_llega_a_la_semana():
+    """Desde F9 el inicio es la semana; el tablero es una pestaña del día (F10)."""
     c, r = entrar("pr_oper")
     assert r.status_code == 303
     seguido = c.get(r.headers["location"], follow_redirects=False)
     destino = seguido.headers.get("location", r.headers["location"])
-    assert "/tablero" in destino or "Tablero" in seguido.text
+    assert "/semana" in destino or "Semana del" in seguido.text
 
 
-def test_la_semana_es_lo_primero_del_menu_y_el_tablero_sigue_ahi():
-    """Desde F9 el menú sigue el proceso: la semana va primero y el tablero cuelga de Reporte."""
+def test_la_semana_es_lo_primero_del_menu_y_el_tablero_sigue_abriendo():
+    """Desde F9 el menú sigue el proceso: la semana va primero. Desde F10 el tablero ya no es
+    entrada del menú —es la pestaña «Cómo vamos» del día— pero su ruta sigue abriendo."""
     c, _ = entrar("pr_cons")
-    html = c.get("/tablero").text
+    r = c.get("/tablero", follow_redirects=False)
+    assert r.status_code == 200 and "Cómo vamos" in r.text
+    html = r.text
     i_sem = html.index('href="/semana"')
-    assert 'href="/tablero"' in html, "El tablero del día tiene que seguir en la navegación"
-    for otra in ('href="/tablero"', 'href="/reportes"', 'href="/catalogos"', 'href="/manual"'):
+    assert 'href="/tablero"' not in html, "El tablero ya no va en el menú: es pestaña del día"
+    for otra in ('href="/reporte"', 'href="/reportes"', 'href="/catalogos"', 'href="/manual"'):
         if otra in html:
             assert i_sem < html.index(otra), f"{otra} aparece antes que la semana"
 
@@ -185,7 +189,7 @@ def test_sin_dia_la_validacion_se_ve_como_siempre():
     rid = reportes_del_dia()[0]
     c, _ = entrar("pr_oper")
     html = c.get(f"/validacion/{rid}").text
-    assert "Cola de validación" in html
+    assert 'href="/validacion?semana=' in html, "Vuelve a Dudas, no a una cola plana"
     assert "Doy OK" not in html, "El asistente no debe aparecer fuera del flujo del día"
 
 
@@ -274,7 +278,7 @@ def test_el_reporte_y_el_tablero_conviven():
     c, _ = entrar("pr_cons")
     t = c.get(f"/reporte/dia/{DIA}").text
     assert "qué dijo el papel" in t
-    assert 'href="/tablero"' in t
+    assert f'href="/tablero?fecha={DIA}"' in t, "el tablero es la pestaña «Cómo vamos» del día"
 
 
 def test_el_reporte_cuadra_con_los_hechos():

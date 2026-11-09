@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block titulo %}Tablero{% endblock %}{% block cuerpo %}
-<h1>Tablero</h1>
+<p class="ayuda"><a href="/semana{% if fecha %}?semana={{ fecha }}{% endif %}">Semana</a> / <a href="/reporte{% if fecha %}?semana={{ fecha }}{% endif %}">Reporte</a> / {% if fecha %}{{ fecha.strftime('%d/%m/%Y') }} / {% endif %}Cómo vamos</p>
+<h1>Cómo vamos</h1>
 
 {% if sin_datos %}
 <p class="sub">Todavía no hay ningún reporte capturado, así que no hay nada que mostrar.</p>
@@ -12,9 +13,10 @@ y su foto. Lo que no está firmado por Control de Producción sale marcado como 
 se puede calcular se dice — no se rellena.</p>
 
 <p style="margin:-6px 0 14px;display:flex;gap:8px;flex-wrap:wrap">
+  <a class="boton sec mini" href="/reporte/dia/{{ fecha }}">Qué dijo el papel</a>
+  <a class="boton  mini" href="/tablero?fecha={{ fecha }}">Cómo vamos</a>
+  <a class="boton sec mini" href="/dia/{{ fecha }}">Cotejar y firmar</a>
   <a class="boton sec mini" href="/tablero/pivote">Tabla dinámica</a>
-  <a class="boton sec mini" href="/dia/{{ fecha }}">Cotejar este día</a>
-  <a class="boton sec mini" href="/reporte/dia/{{ fecha }}">Reporte del día</a>
 </p>
 <form method="get" style="margin:-6px 0 18px">
   <label class="ayuda">Día:</label>
@@ -28,7 +30,7 @@ se puede calcular se dice — no se rellena.</p>
 {% if provisional %}
 <div class="aviso w"><b>{{ hoy.provisionales }} de {{ hoy.parvadas }} parvadas</b> traen datos
 todavía <b>provisionales</b>: nadie ha firmado esa captura. Sirven para darse una idea, no para tomar
-una decisión que cueste dinero. La firma se hace en <a href="/validacion">Validación</a>.</div>
+una decisión que cueste dinero. La firma se hace en <a href="/validacion{% if fecha %}?semana={{ fecha }}{% endif %}">Dudas</a>.</div>
 {% endif %}
 
 <div class="rejilla">

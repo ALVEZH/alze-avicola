@@ -35,36 +35,39 @@ HOJA_CAPTURA = "/opt/avicola/app/estaticos/captura.css"
 
 # (archivo, ruta, título para el manual, qué explicar de esa pantalla)
 PANTALLAS = [
-    ("tablero", "/tablero", "Tablero",
-     "Lo primero que se ve al entrar. Producción del día, cobertura de captura y de "
-     "validación por separado, y todo lo provisional marcado como tal."),
-    ("dia", "/dia", "Día a día",
-     "El trabajo diario en orden: qué fotos llegaron, cuántas faltan por cotejar y si "
-     "el día ya se firmó."),
-    ("validacion", "/validacion", "Cola de validación",
-     "Los reportes esperando revisión, ordenados por los que tienen más errores abiertos."),
-    ("imagenes", "/imagenes", "Imágenes",
+    ("semana", "/semana", "Semana",
+     "El inicio: la semana en curso, de lunes a domingo, con los cuatro pasos del proceso y un "
+     "renglón por día. Cada número lleva a su pantalla."),
+    ("imagenes", "/imagenes", "Fotos que llegaron",
      "Toda foto que entra, venga del grupo o cargada a mano. El original nunca se modifica."),
-    ("interpretacion", "/interpretacion", "Interpretación",
+    ("calidad", "/calidad", "Calidad de las fotos",
+     "Quién manda fotos que no se pueden leer. Es la evidencia para P-25."),
+    ("interpretacion", "/interpretacion", "Lectura de las hojas",
      "La tarea que lee las fotos: con qué credencial corre, cuánto lleva consumido y el "
-     "botón para jalar las pendientes."),
+     "botón para leer las pendientes ahora."),
+    ("reportes", "/reportes", "Hojas leídas",
+     "La lista de todas las hojas leídas y su estado."),
     ("tareas", "/tareas", "Tareas programadas",
      "El horario vive aquí, no en el servidor. Con la bitácora de cada corrida."),
-    ("calidad", "/calidad", "Calidad de foto",
-     "Quién manda fotos que no se pueden leer. Es la evidencia para P-25."),
-    ("alertas", "/alertas", "Alertas",
-     "Qué se vigila y a quién se avisa. Nacen apagadas y en modo simulación."),
-    ("reportes", "/reportes", "Reportes",
-     "La lista de todos los reportes capturados y su estado."),
-    ("exportar", "/exportar", "Exportar",
-     "El Excel con el formato del libro de siempre, más la hoja que dice de dónde salió "
-     "cada número."),
+    ("validacion", "/validacion", "Dudas por resolver",
+     "Las hojas de la semana que todavía necesitan a alguien: sin cotejar, con dudas abiertas "
+     "o sin firmar, agrupadas por día, con Cotejar y Cerrar el día."),
+    ("reporte", "/reporte", "Reporte de la semana",
+     "Piezas por sección y por día del rango, con las mismas cifras de la tabla dinámica. "
+     "Se descarga, se abre en la dinámica y se publica desde aquí."),
     ("pivote", "/tablero/pivote", "Tabla dinámica",
      "Cruces sobre el universo de datos, y la descarga que trae la tabla y los datos crudos."),
+    ("exportar", "/exportar", "Exportar a Excel",
+     "El Excel con el formato del libro de siempre, más la hoja que dice de dónde salió "
+     "cada número."),
+    ("publicados", "/reportes/publicados", "Reportes publicados",
+     "Los archivos que ya se entregaron, para descargarlos sin pedirlos."),
     ("catalogos", "/catalogos", "Catálogos",
-     "Unidades, casetas, razas, parvadas, envases y estándares."),
+     "Unidades, casetas, razas, parvadas, envases, estándares y el menú de la aplicación."),
     ("configuracion", "/configuracion", "Configuración",
      "Todos los parámetros. Los secretos salen enmascarados."),
+    ("alertas", "/alertas", "Alertas",
+     "Qué se vigila y a quién se avisa. Nacen apagadas y en modo simulación."),
     ("bitacora", "/bitacora", "Bitácora",
      "Lo que falló, sin tener que entrar por SSH."),
     ("manual", "/manual", "Manual",
