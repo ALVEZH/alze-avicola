@@ -185,7 +185,11 @@ def test_el_menu_se_edita_desde_catalogos_y_no_desde_el_codigo():
 
 
 def test_si_la_tabla_del_menu_se_vacia_la_aplicacion_sigue_en_pie_y_lo_dice():
+    # Se restaura EXACTAMENTE lo que había, no «todo activo»: el 9-nov esta prueba
+    # volvió a encender «Tablero del día», que sql_f10 había apagado (la lección H50).
     with db() as cx:
+        activas = [r[0] for r in cx.execute(
+            "SELECT clave FROM app.menu_entrada WHERE activa").fetchall()]
         cx.execute("UPDATE app.menu_entrada SET activa=FALSE")
     try:
         c, _ = entrar("pr_root")
@@ -194,7 +198,7 @@ def test_si_la_tabla_del_menu_se_vacia_la_aplicacion_sigue_en_pie_y_lo_dice():
         assert "Menú de respaldo" in r.text and 'href="/catalogos"' in r.text
     finally:
         with db() as cx:
-            cx.execute("UPDATE app.menu_entrada SET activa=TRUE")
+            cx.execute("UPDATE app.menu_entrada SET activa = (clave = ANY(%s))", (activas,))
     c, _ = entrar("pr_root")
     assert "Menú de respaldo" not in c.get("/semana").text
 
