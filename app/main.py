@@ -358,7 +358,9 @@ def hacer_entrar(request: Request, usuario: str = Form(...), clave: str = Form(.
                 ultimo_acceso=now() WHERE usuario_id=%s""", (fila["usuario_id"],))
     token = crear_sesion(fila["usuario_id"], ip_de(request),
                          request.headers.get("user-agent", ""))
-    destino = "/cambiar-clave" if fila["debe_cambiar_clave"] else "/panel"
+    # Al entrar se llega al inicio («/» decide: Semana para quien ve reportes), no al
+    # estado del sistema: el inicio es la semana desde el 5-nov-2026.
+    destino = "/cambiar-clave" if fila["debe_cambiar_clave"] else "/"
     resp = RedirectResponse(destino, 303)
     resp.set_cookie(COOKIE, token, httponly=True, samesite="lax",
                     max_age=config_int("seguridad.minutos_sesion", 480) * 60, path="/")

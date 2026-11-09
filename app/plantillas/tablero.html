@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block titulo %}Tablero{% endblock %}{% block cuerpo %}
+{% extends "base.html" %}{% block titulo %}Cómo vamos{% endblock %}{% block cuerpo %}
 <p class="ayuda"><a href="/semana{% if fecha %}?semana={{ fecha }}{% endif %}">Semana</a> / <a href="/reporte{% if fecha %}?semana={{ fecha }}{% endif %}">Reporte</a> / {% if fecha %}{{ fecha.strftime('%d/%m/%Y') }} / {% endif %}Cómo vamos</p>
 <h1>Cómo vamos</h1>
 
