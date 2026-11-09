@@ -98,7 +98,7 @@ def test_al_entrar_se_llega_a_la_semana():
     assert r.status_code == 303
     seguido = c.get(r.headers["location"], follow_redirects=False)
     destino = seguido.headers.get("location", r.headers["location"])
-    assert "/semana" in destino or "Semana del" in seguido.text
+    assert destino == "/semana", destino
 
 
 def test_la_semana_es_lo_primero_del_menu_y_el_tablero_sigue_abriendo():
