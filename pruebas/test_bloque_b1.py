@@ -132,11 +132,16 @@ def test_los_componentes_no_se_inventan():
     """
     normalizar(["26-08-05-S03"])
     with db() as cx:
-        filas = cx.execute("""SELECT b1_piezas, extra_piezas, yema_piezas, piezas_sin_desglosar
+        filas = cx.execute("""SELECT b1_piezas, extra_piezas, yema_piezas,
+                                     piezas_total - (COALESCE(bueno_piezas,0)+COALESCE(roto1_piezas,0)
+                                       +COALESCE(roto2_piezas,0)+COALESCE(manchado_piezas,0)
+                                       +COALESCE(fragil1_piezas,0)+COALESCE(fragil2_piezas,0)
+                                       +COALESCE(yema_piezas,0)+COALESCE(b1_piezas,0)
+                                       +COALESCE(extra_piezas,0)) sin_desglosar
                               FROM alze.fact_produccion
                               WHERE reporte_id='26-08-05-S03' AND vigente""").fetchall()
     assert filas and all(f[0] == 0 and f[1] == 0 and f[2] == 0 for f in filas)
-    assert any(f[3] for f in filas), "Lo que el TOTAL trae de más no se reparte: se cuenta aparte"
+    assert any(f[3] > 0 for f in filas), "Lo que el TOTAL trae de más no se reparte: se cuenta aparte"
 
 
 # ================================================================ existencia
