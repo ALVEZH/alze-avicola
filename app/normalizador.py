@@ -60,8 +60,13 @@ def a_piezas(cajas, restos, por_caja):
     cajas + restos -> piezas. Acepta la notacion 'a+b' en restos.
 
     Una celda que no es número («L-234 CH-242», escrito así en una hoja de
-    octubre) da None: no se sabe. Antes tronaba y se llevaba la normalización
-    del reporte entero; V2 ya marca cuando la suma no reproduce el TOTAL.
+    octubre, o el «?» de una celda ilegible) da None: no se sabe. Antes tronaba y
+    se llevaba la normalización del reporte entero; V2 ya marca cuando la suma
+    no reproduce el TOTAL.
+
+    Las dos celdas vacías dan CERO, no None: en este formato una FRÁGIL o una
+    YEMA sin nada escrito es que no hubo (Victor, 11-nov-2026). Antes salía None
+    y se contaba como «sin desglosar» y como duda.
     """
     try:
         return _a_piezas(cajas, restos, por_caja)
@@ -76,7 +81,7 @@ def _a_piezas(cajas, restos, por_caja):
         total += int(float(c)) * por_caja
     r = _celda(restos)
     if r in (None, ""):
-        return total if (c not in (None, "")) else None
+        return total
     r = str(r)
     if "+" in r:
         a, b = r.split("+", 1)

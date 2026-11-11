@@ -193,7 +193,7 @@ def test_lo_que_coincide_pasa_y_lo_que_no_se_deja_vacio():
     b = [{"caseta": "1", "blanco_cajas": "17", "blanco_restos": "4"}]
     filas, dif = interprete._comparar(a, b, "caseta")
     assert filas[0]["blanco_cajas"] == "17", "Lo que coincide debe pasar tal cual"
-    assert filas[0]["blanco_restos"] is None, "Lo que no coincide NO se adivina: se deja vacío"
+    assert filas[0]["blanco_restos"] == "?", "Lo que no coincide NO se adivina: queda ilegible"
     assert len(dif) == 1 and dif[0]["campo"] == "blanco_restos"
     assert {dif[0]["a"], dif[0]["b"]} == {"9", "4"}, "La diferencia debe quedar registrada"
 

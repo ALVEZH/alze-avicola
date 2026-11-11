@@ -145,9 +145,10 @@ GRANJAS» de Unión Agropecuaria ALZE. Transcribes lo que ves, sin interpretar n
 
 Reglas que no se rompen:
 - Transcribe LITERAL. Si una celda dice «3+67», escribe «3+67», no lo conviertas.
-- Si una celda está vacía, devuelve null. Si está tachada, devuelve null.
-- Si NO puedes leer un valor con certeza, devuelve null. Nunca adivines: un null
-  explícito vale más que un número inventado.
+- Si una celda está vacía o tachada, devuelve null: en este formato, vacío es cero.
+- Si la celda SÍ tiene algo escrito pero NO lo alcanzas a leer con certeza, devuelve
+  «?» (sólo el signo de interrogación). Nunca adivines: un «?» vale más que un
+  número inventado. Y nunca pongas null donde hay tinta: eso sería decir «cero».
 - El renglón de totales se transcribe con la etiqueta «TOTAL».
 - Las casetas pueden traer decimal (1.1, 4.1). Consérvalo tal cual: son dos
   parvadas en la misma caseta física.
@@ -158,7 +159,7 @@ Reglas que no se rompen:
 
 Sobre la imagen: ya viene recortada y, salvo en la revisión inicial, enderezada.
 **Léela directamente.** No tienes herramientas y no las necesitas. Si algo no se
-alcanza a leer, esa celda va en null y se acabó — es una respuesta correcta, no
+alcanza a leer, esa celda va en «?» y se acabó — es una respuesta correcta, no
 una falla."""
 
 # La revisión NO menciona los bloques por nombre en mayúsculas a propósito: los
@@ -191,7 +192,7 @@ INSTRUCCION = {
                   "más abajo que la raya de su renglón: alinéalos por orden, la "
                   "primera línea escrita de ese lado es la de la primera caseta escrita a la "
                   "izquierda, la segunda la de la segunda, y así. Sólo si de plano no puedes "
-                  "decidir a qué renglón va un número, deja null en esa celda.",
+                  "decidir a qué renglón va un número, pon «?» en esa celda.",
     "existencia": "Transcribe el bloque de EXISTENCIA DE AVES. La edad viene como semana.día "
                   "(por ejemplo 76.6 = semana 76, día 6): transcríbela tal cual.",
     "alimento": "Transcribe el bloque de ALIMENTO. Marca es_silo = «si» en los renglones que "
@@ -541,13 +542,30 @@ def _llave_renglon(valor, llave):
 
 _VACIOS = {"", "-", "--", "—", "–", "_"}
 
+# Lo que se guarda en una celda que SÍ tiene tinta pero no se pudo leer. Una celda
+# vacía (null) es cero en este formato; antes las dos cosas eran null y Control de
+# Producción veía en rojo cada FRÁGIL o YEMA que simplemente no hubo (11-nov-2026).
+ILEGIBLE = "?"
 
-def _valor_para_comparar(v):
+# Campos donde «no dijo nada» y el valor por omisión son lo mismo: una lectura escribe
+# «no» en es_silo y la otra lo deja vacío; una «negra» en tinta y la otra nada. Decían
+# lo mismo y levantaban 900 dudas R5 (medido en alze.interpretacion el 11-nov-2026).
+EQUIVALENTES = {
+    "es_silo": {None: "NO", "FALSE": "NO", "0": "NO", "SI": "SI", "SÍ": "SI",
+                "TRUE": "SI", "YES": "SI", "1": "SI"},
+    "tinta": {None: "NEGRA", "NEGRO": "NEGRA", "ROJO": "ROJA"},
+}
+
+
+def _valor_para_comparar(v, campo=None):
     """«3+67» y «3 + 67» son lo mismo; una raya y una celda vacía, también."""
-    if v is None:
-        return None
-    t = re.sub(r"\s+", "", str(v)).upper()
-    return None if t in _VACIOS else t
+    t = None
+    if v is not None:
+        t = re.sub(r"\s+", "", str(v)).upper()
+        t = None if t in _VACIOS else t
+    if campo in EQUIVALENTES:
+        return EQUIVALENTES[campo].get(t, t)
+    return t
 
 
 def _con_llave(filas, llave):
@@ -587,8 +605,10 @@ def _renglon_vacio(fila, llave):
 def _comparar(a, b, llave):
     """
     Dos lecturas independientes. Donde coinciden, el valor entra con confianza
-    alta; donde difieren, se deja null y se marca la celda. Nunca se escoge
-    "la más probable".
+    alta; donde difieren, la celda queda ILEGIBLE («?») y se marca: al menos una
+    lectura vio tinta ahí, así que no puede quedar en null (null es cero). Nunca
+    se escoge "la más probable". En los campos que no son dato (es_silo, tinta)
+    se conserva la primera lectura, porque un «?» ahí no significa nada.
 
     Coincidir es decir lo mismo, no escribirlo igual: se comparan la etiqueta y
     el valor normalizados, y se guarda lo que escribió la primera lectura.
@@ -608,10 +628,10 @@ def _comparar(a, b, llave):
         fila = {}
         for campo in fa:
             va, vb = fa.get(campo), fb.get(campo)
-            if _valor_para_comparar(va) == _valor_para_comparar(vb):
+            if _valor_para_comparar(va, campo) == _valor_para_comparar(vb, campo):
                 fila[campo] = va if va is not None else vb
             else:
-                fila[campo] = None
+                fila[campo] = va if campo in NO_SON_DATO else ILEGIBLE
                 discrepancias.append({"fila": etiqueta, "campo": campo, "a": va, "b": vb})
         salida.append(fila)
     return salida, discrepancias
@@ -1086,7 +1106,7 @@ def guardar(resultado: dict, procesado_por="interprete"):
                          if k != campo_etiqueta and k in reales}
                 if "tinta" in datos:
                     tinta = TINTAS.get(str(datos["tinta"] or "").strip().lower())
-                    if datos["tinta"] is not None and tinta is None:
+                    if datos["tinta"] not in (None, ILEGIBLE) and tinta is None:
                         ajustes.append(f"{bloque} · renglón {f.get(campo_etiqueta)}: tinta "
                                        f"«{datos['tinta']}» no es roja ni negra; se dejó vacía")
                     datos["tinta"] = tinta
@@ -1123,7 +1143,9 @@ def guardar(resultado: dict, procesado_por="interprete"):
                 (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado)
                 VALUES (%s,'R5','warn',%s,%s,%s,%s)""",
                 (reporte_id, f"{d.get('bloque')} · renglón {d.get('fila')}",
-                 f"Las dos lecturas no coincidieron en «{d.get('campo')}»: se dejó en null",
+                 f"Las dos lecturas no coincidieron en «{d.get('campo')}»: "
+                 + ("se conservó la primera" if d.get("campo") in NO_SON_DATO
+                    else "se marcó ilegible («?»)"),
                  str(d.get("a"))[:80], str(d.get("b"))[:80]))
 
     return {"ok": True, "reporte_id": reporte_id,
