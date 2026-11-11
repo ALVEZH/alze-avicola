@@ -21,18 +21,40 @@ DSN = os.environ.get("AVICOLA_DB_DSN") or next(
 TIPOS = ["blanco", "roto1", "roto2", "manchado", "fragil1", "fragil2", "yema", "b1", "extra"]
 
 
+ILEGIBLE = "?"          # la misma marca que deja el intérprete
+_RAYAS = {"-", "--", "—", "–", "_"}
+
+
+def _limpia(v):
+    v = "" if v is None else str(v).strip()
+    return "" if v in _RAYAS else v
+
+
 def _pz(cajas, restos, por_caja):
-    t = 0
-    if cajas not in (None, ""):
-        t += int(float(cajas)) * por_caja
-    r = restos
-    if r in (None, ""):
-        return t if cajas not in (None, "") else None
-    r = str(r).strip()
-    if "+" in r:
-        a, b = r.split("+", 1)
-        return t + int(float(a)) * por_caja + int(float(b))
-    return t + int(float(r))
+    """
+    Cajas y restos a piezas. Vacío es cero. Lo ilegible («?») o lo que no es
+    número da None: no se sabe, y una suma con un None no se puede comprobar.
+    """
+    try:
+        t = 0
+        c, r = _limpia(cajas), _limpia(restos)
+        if c:
+            t += int(float(c)) * por_caja
+        if not r:
+            return t
+        if "+" in r:
+            a, b = r.split("+", 1)
+            return t + int(float(a)) * por_caja + int(float(b))
+        return t + int(float(r))
+    except ValueError:
+        return None
+
+
+def _declarado(cajas, restos, por_caja):
+    """El TOTAL del papel: None si no lo escribieron; si lo escribieron, sus piezas."""
+    if not _limpia(cajas) and not _limpia(restos):
+        return None
+    return _pz(cajas, restos, por_caja)
 
 
 def _num(v):
@@ -106,18 +128,32 @@ class Motor:
         problemas = 0
         for t in TIPOS:
             factor = self.por_extra if t == "extra" else self.por_caja
-            dec = _pz(tot[f"{t}_cajas"], tot[f"{t}_restos"], factor)
-            if dec is None:
+            if not _limpia(tot[f"{t}_cajas"]) and not _limpia(tot[f"{t}_restos"]):
+                continue                       # el papel no declara TOTAL de esa columna
+            dec = _declarado(tot[f"{t}_cajas"], tot[f"{t}_restos"], factor)
+            piezas = [(c["etiqueta_caseta"] or "?", _pz(c[f"{t}_cajas"], c[f"{t}_restos"], factor))
+                      for c in casetas]
+            ilegibles = [e for e, v in piezas if v is None]
+            if dec is None or ilegibles:
+                donde = "el TOTAL" if dec is None else ", ".join(ilegibles)
+                self.anota("V2", "no_verificable", f"columna {t}",
+                           f"No se puede comprobar la columna «{t}»: hay una celda ilegible "
+                           f"(«?») en {donde}. Corrígela contra la foto y se recalcula")
                 continue
-            suma = sum(_pz(c[f"{t}_cajas"], c[f"{t}_restos"], factor) or 0 for c in casetas)
+            suma = sum(v for _, v in piezas)
             if suma != dec:
                 problemas += 1
                 self.anota("V2", "error", f"columna {t}",
                            f"La suma de las casetas no reproduce el TOTAL de «{t}»", dec, suma)
         # el gran total
-        dec_tot = _pz(tot["total_cajas"], tot["total_restos"], self.por_caja)
-        suma_tot = sum(_pz(c["total_cajas"], c["total_restos"], self.por_caja) or 0 for c in casetas)
-        if dec_tot is not None:
+        dec_tot = _declarado(tot["total_cajas"], tot["total_restos"], self.por_caja)
+        piezas_tot = [_pz(c["total_cajas"], c["total_restos"], self.por_caja) for c in casetas]
+        suma_tot = sum(v or 0 for v in piezas_tot)
+        if dec_tot is not None and any(v is None for v in piezas_tot):
+            self.anota("V2", "no_verificable", "TOTAL piezas",
+                       "No se puede comprobar el TOTAL: hay una celda ilegible («?») en la "
+                       "columna TOTAL de alguna caseta")
+        elif dec_tot is not None:
             if suma_tot == dec_tot:
                 self.anota("V2", "ok", "TOTAL piezas",
                            f"La suma de las casetas reproduce el TOTAL del papel: "

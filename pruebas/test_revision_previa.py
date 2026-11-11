@@ -191,7 +191,7 @@ def test_caseta_con_y_sin_la_palabra_es_el_mismo_renglon():
 def test_lo_que_de_verdad_difiere_se_sigue_marcando():
     filas, dif = interprete._comparar([{"caseta": "CASETA 1", "blanco_cajas": "149"}],
                                       [{"caseta": "1", "blanco_cajas": "148"}], "caseta")
-    assert filas[0]["blanco_cajas"] is None and len(dif) == 1
+    assert filas[0]["blanco_cajas"] == "?" and len(dif) == 1
 
 
 def test_las_etiquetas_reales_del_censo_no_se_mutilan():
@@ -233,7 +233,7 @@ def test_reconoce_los_avisos_de_limite():
 # ============================================================ normalizador
 def test_una_raya_en_el_papel_no_tumba_la_normalizacion():
     import normalizador
-    assert normalizador.a_piezas("—", "—", 360) is None
+    assert normalizador.a_piezas("—", "—", 360) == 0, "Una raya es «nada», y nada es cero"
     assert normalizador.a_piezas("2", "–", 360) == 720
     assert normalizador.a_piezas("1", "3+67", 360) == 1507
     assert normalizador.a_entero("-") is None

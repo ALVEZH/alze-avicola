@@ -69,6 +69,8 @@
 {% if puede_corregir and rep.estado != 'validado' %}
 <form method="post" action="/validacion/{{ rep.reporte_id }}/celdas" id="frmceldas">
 {% endif %}
+<p class="ayuda">Una celda vacía en el papel cuenta como <b>0</b>. <span class="eti er">ilegible</span>
+es una celda con algo escrito que la lectura no pudo leer: escribe lo que dice la foto y guarda.</p>
 {% for clave, b in bloques.items() %}
   <div class="grupo">{{ b.titulo }}</div>
   <div class="tabla"><table><thead><tr><th>Renglón</th>
@@ -77,11 +79,14 @@
     <td><b>{{ f.etiqueta or '—' }}</b></td>
     {% for c in b.cols %}
     <td>{% if puede_corregir and rep.estado != 'validado' %}
+      {% set cero = clave == 'produccion' and c[0] != 'pct_prod' %}
       <input name="c|{{ clave }}|{{ f.fila }}|{{ c[0] }}" value="{{ f[c[0]] if f[c[0]] is not none else '' }}"
-        class="celda {% if f[c[0]] is none %}nulo{% endif %}" form="frmceldas"
-        {% if f[c[0]] is none %}placeholder="nulo"{% endif %}>
+        class="celda {% if f[c[0]] == '?' %}nulo{% endif %}" form="frmceldas"
+        placeholder="{% if f[c[0]] == '?' %}ilegible{% elif cero %}0{% endif %}">
     {% else %}
-      {% if f[c[0]] is none %}<span class="eti er">nulo</span>{% else %}{{ f[c[0]] }}{% endif %}
+      {% if f[c[0]] == '?' %}<span class="eti er">ilegible</span>
+      {% elif f[c[0]] is none %}<span class="eti gr">{{ '0' if clave == 'produccion' and c[0] != 'pct_prod' else '—' }}</span>
+      {% else %}{{ f[c[0]] }}{% endif %}
     {% endif %}</td>{% endfor %}
   </tr>{% endfor %}
   </tbody></table></div>
@@ -158,8 +163,8 @@
 {% for c in correcciones %}<tr>
 <td class="ayuda">{{ c.corregido_en.strftime('%d/%m %H:%M') }}</td>
 <td class="ayuda">{{ c.llave.split('|')[1] }}</td><td><code>{{ c.campo }}</code></td>
-<td class="ayuda">{{ c.valor_anterior if c.valor_anterior is not none else 'nulo' }}</td>
-<td><b>{{ c.valor_nuevo if c.valor_nuevo is not none else 'nulo' }}</b></td>
+<td class="ayuda">{{ c.valor_anterior if c.valor_anterior is not none else 'vacío' }}</td>
+<td><b>{{ c.valor_nuevo if c.valor_nuevo is not none else 'vacío' }}</b></td>
 <td class="ayuda">{{ c.corregido_por }}</td><td class="ayuda">{{ c.motivo }}</td>
 </tr>{% endfor %}</tbody></table></div>{% endif %}
 

@@ -74,11 +74,22 @@ def test_reporte_inexistente_da_404():
     assert c.get("/validacion/no-existe", follow_redirects=False).status_code == 404
 
 
-def test_los_nulos_se_marcan():
-    """Lo que no se pudo leer tiene que verse, no pasar desapercibido."""
+def test_lo_ilegible_se_marca_y_lo_vacio_es_cero():
+    """Lo que no se pudo leer tiene que verse; lo vacío no es una duda (F11)."""
     c, _ = entrar("pr_oper")
-    html = c.get(f"/validacion/{REP}").text
-    assert "nulo" in html
+    with db() as cx:
+        antes = cx.execute("SELECT fila, yema_cajas FROM alze.raw_produccion WHERE reporte_id=%s "
+                           "ORDER BY fila LIMIT 1", (REP,)).fetchone()
+        cx.execute("UPDATE alze.raw_produccion SET yema_cajas='?' WHERE reporte_id=%s AND fila=%s",
+                   (REP, antes[0]))
+    try:
+        html = c.get(f"/validacion/{REP}").text
+        assert "ilegible" in html
+        assert ">nulo<" not in html and 'placeholder="nulo"' not in html
+    finally:
+        with db() as cx:
+            cx.execute("UPDATE alze.raw_produccion SET yema_cajas=%s WHERE reporte_id=%s AND fila=%s",
+                       (antes[1], REP, antes[0]))
 
 
 # ================================================================ permisos

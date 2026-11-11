@@ -107,7 +107,7 @@
 {% if ultima_lectura %}
 <h2>Lo que devolvió el modelo, tal cual</h2>
 <p class="ayuda" style="margin-top:-8px">Sin adornos, para poder ver exactamente qué leyó y qué dejó
-en blanco. Los nulos son celdas que no pudo leer con certeza.</p>
+en blanco. Una celda vacía es cero; «?» es una celda escrita que no pudo leer con certeza.</p>
 <div class="tarjeta" style="overflow-x:auto">
 <pre style="margin:0;font-size:12px;line-height:1.5">{{ ultima_lectura.salida | tojson(indent=2) }}</pre>
 </div>
