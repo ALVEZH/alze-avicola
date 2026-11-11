@@ -13,7 +13,7 @@ import sys
 import pytest
 
 sys.path.insert(0, "/opt/avicola/app")
-from test_bloque_a import db, entrar  # noqa: E402
+from test_bloque_a import db, entrar, usuarios_de_prueba  # noqa: E402,F401
 
 import interprete  # noqa: E402
 import normalizador  # noqa: E402
