@@ -269,7 +269,7 @@ def test_donde_las_dos_lecturas_difieren_la_celda_queda_vacia():
         r = interprete.interpretar(iid, cliente=cliente, doble=True)
         assert len(r["discrepancias"]) >= 1
         fila = next(f for f in r["bloques"]["produccion"] if f["caseta"] == "1")
-        assert fila["blanco_cajas"] is None, "17 contra 71 no se resuelve adivinando"
+        assert fila["blanco_cajas"] == "?", "17 contra 71 no se resuelve adivinando: queda ilegible"
         assert fila["blanco_restos"] == "9", "Lo demás del renglón sí pasa"
     finally:
         limpiar_todo(huella)

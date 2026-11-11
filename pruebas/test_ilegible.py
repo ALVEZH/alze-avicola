@@ -35,8 +35,8 @@ def test_donde_las_lecturas_difieren_la_celda_queda_ilegible_no_vacia():
 
 
 def test_una_lectura_vacia_y_otra_con_dato_es_ilegible():
-    filas, dif = interprete._comparar([{"caseta": "1", "yema_restos": None}],
-                                      [{"caseta": "1", "yema_restos": "5"}], "caseta")
+    filas, dif = interprete._comparar([{"caseta": "1", "blanco_cajas": "10", "yema_restos": None}],
+                                      [{"caseta": "1", "blanco_cajas": "10", "yema_restos": "5"}], "caseta")
     assert filas[0]["yema_restos"] == "?" and len(dif) == 1
 
 
@@ -101,7 +101,8 @@ def una_celda_ilegible():
 def test_una_celda_ilegible_hace_la_columna_no_comprobable_no_un_error(una_celda_ilegible):
     with db() as cx:
         v2 = cx.execute("""SELECT nivel, entidad, mensaje FROM alze.validacion
-                           WHERE reporte_id=%s AND regla='V2' AND entidad='columna fragil1'""",
+                           WHERE reporte_id=%s AND regla='V2' AND entidad='columna fragil1'
+                             AND NOT resuelta""",
                         (REP,)).fetchall()
     assert v2, "V2 tiene que decir algo de la columna con la celda ilegible"
     assert all(n == "no_verificable" for n, _, _ in v2), v2

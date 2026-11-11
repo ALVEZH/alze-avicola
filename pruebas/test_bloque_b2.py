@@ -118,7 +118,7 @@ def test_r4_cuantifica_lo_que_no_se_leyo():
     r4 = hallazgos(regla="R4")
     assert r4 and r4[0][1] == "warn"
     assert r4[0][5] == "14843"
-    assert "primera" in r4[0][3], "Debe decir que el B1 es huevo de primera"
+    assert "sin desglosar" in r4[0][3], "Debe cuantificar lo que el TOTAL trae de más"
 
 
 def test_v7_sin_dia_previo_es_no_verificable():

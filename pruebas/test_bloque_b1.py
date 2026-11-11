@@ -22,8 +22,10 @@ CAJA, EXTRA = 360, 240
     ("17", "9", CAJA, 17 * 360 + 9),          # caso normal
     ("1", None, CAJA, 360),                   # solo cajas
     (None, "330", CAJA, 330),                 # solo restos
-    ("", "", CAJA, None),                     # vacio es null, no cero
-    (None, None, CAJA, None),
+    ("", "", CAJA, 0),                        # vacío es cero (F11, 11-nov-2026)
+    (None, None, CAJA, 0),
+    ("?", None, CAJA, None),                  # ilegible es «no se sabe»
+    ("2", "?", CAJA, None),
     ("217", "3+67", CAJA, 217 * 360 + 3 * 360 + 67),   # notacion a+b
     (None, "2+240", CAJA, 2 * 360 + 240),
     ("5", "10", EXTRA, 5 * 240 + 10),         # la caja de EXTRA es de 240
@@ -123,13 +125,18 @@ def test_lo_que_no_se_pudo_leer_queda_cuantificado():
 
 
 def test_los_componentes_no_se_inventan():
-    """Si la columna venia vacia, el campo queda NULL: no se reparte el faltante."""
+    """
+    Si la columna venía vacía es CERO (F11: en este formato vacío es que no hubo) y
+    el faltante contra el TOTAL queda como «sin desglosar»: no se reparte a ojo.
+    Sólo un «?» (ilegible) deja el campo en NULL.
+    """
     normalizar(["26-08-05-S03"])
     with db() as cx:
-        filas = cx.execute("""SELECT b1_piezas, extra_piezas, yema_piezas
+        filas = cx.execute("""SELECT b1_piezas, extra_piezas, yema_piezas, piezas_sin_desglosar
                               FROM alze.fact_produccion
                               WHERE reporte_id='26-08-05-S03' AND vigente""").fetchall()
-    assert all(f[0] is None and f[1] is None and f[2] is None for f in filas)
+    assert filas and all(f[0] == 0 and f[1] == 0 and f[2] == 0 for f in filas)
+    assert any(f[3] for f in filas), "Lo que el TOTAL trae de más no se reparte: se cuenta aparte"
 
 
 # ================================================================ existencia

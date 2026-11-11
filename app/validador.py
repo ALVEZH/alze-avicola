@@ -367,6 +367,8 @@ class Motor:
             SELECT count(*) n,
                    count(*) FILTER (WHERE b1_piezas IS NULL AND extra_piezas IS NULL
                                       AND yema_piezas IS NULL) ilegibles,
+                   count(*) FILTER (WHERE b1_piezas IS NULL OR extra_piezas IS NULL
+                                      OR yema_piezas IS NULL) alguno_ilegible,
                    COALESCE(sum(piezas_total),0) total
             FROM alze.fact_produccion WHERE reporte_id=%s AND vigente""", (rep,)).fetchone()
         if not f["n"]:
@@ -384,10 +386,16 @@ class Motor:
                        f"El bloque derecho no se pudo leer en ninguna caseta. "
                        f"Quedan {falta:,} piezas sin desglosar ({pct:.1f}% del día), "
                        f"y el B1 es huevo de primera", 0, falta)
-        elif falta > 0:
+        elif falta > 0 and f["alguno_ilegible"]:
             self.anota("R4", "warn", "YEMA · B1 · EXTRA",
                        f"Bloque derecho parcialmente ilegible: {falta:,} piezas sin desglosar",
                        0, falta)
+        elif falta > 0:
+            # Desde F11 una columna vacía es cero: si aun así el TOTAL trae más que la
+            # suma de las columnas, no es ilegibilidad, es que el papel no cuadra.
+            self.anota("R4", "warn", "YEMA · B1 · EXTRA",
+                       f"El TOTAL del papel trae {falta:,} piezas más que la suma de sus "
+                       f"columnas: quedan sin desglosar", 0, falta)
         else:
             self.anota("R4", "ok", "YEMA · B1 · EXTRA",
                        "El bloque derecho se leyó completo")
