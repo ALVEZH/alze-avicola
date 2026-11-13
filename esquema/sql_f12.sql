@@ -33,3 +33,12 @@ ON CONFLICT (clave) DO NOTHING;
 
 SELECT codigo, nivel, activa, parametros FROM app.regla_validacion WHERE codigo='V13';
 SELECT clave, length(coalesce(valor,valor_default)) AS largo FROM app.configuracion WHERE clave='lectura.pistas';
+
+--  3. Las correcciones que vienen de carear contra el Excel de Control de Producción llevan su
+--     propio origen, para distinguirlas de las que hace una persona en pantalla.
+--     Reversa: volver a la lista de tres valores (claude, control_produccion, campo).
+ALTER TABLE alze.correccion DROP CONSTRAINT IF EXISTS correccion_origen_check;
+ALTER TABLE alze.correccion ADD CONSTRAINT correccion_origen_check
+  CHECK (origen = ANY (ARRAY['claude'::text, 'control_produccion'::text, 'campo'::text,
+                             'excel_control_produccion'::text]));
+SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='correccion_origen_check';
