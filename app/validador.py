@@ -361,6 +361,40 @@ class Motor:
                    "Hay existencia final negativa" if mal11
                    else "Ninguna existencia final es negativa", 0, mal11)
 
+    # ----------------------------------------------------------------- V13
+    def v13_cajas_verosimiles(self, rep):
+        """
+        Una caseta no trae en un tipo más cajas que el tope ni restos de más de una caja
+        sin la forma «a+b». La hoja 26-11-04-S01 (foto borrosa, TOTAL ilegible) metió los
+        restos en la columna de cajas y dio 2.2 millones de piezas en un día: ninguna
+        regla lo vio porque todas comparan contra el papel, y el papel no traía TOTAL.
+        """
+        tope = int(self._param("V13", "cajas_max_tipo", 150))
+        filas = self.cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s",
+                                (rep,)).fetchall()
+        casetas = [f for f in filas if (f["etiqueta_caseta"] or "").upper() != "TOTAL"]
+        malas = 0
+        for f in casetas:
+            for t in TIPOS + ["total"]:
+                factor = self.por_extra if t == "extra" else self.por_caja
+                c, r = _limpia(f[f"{t}_cajas"]), _limpia(f[f"{t}_restos"])
+                try:
+                    if c and c != ILEGIBLE and float(c) > tope:
+                        malas += 1
+                        self.anota("V13", "error", f"caseta {f['etiqueta_caseta']} · {t}_cajas",
+                                   f"{c} cajas de «{t}» no es verosímil (tope {tope}): parece el "
+                                   f"resto metido en la columna de cajas. Corrígelo contra la foto",
+                                   tope, c)
+                    if r and r != ILEGIBLE and "+" not in r and float(r) >= factor:
+                        malas += 1
+                        self.anota("V13", "error", f"caseta {f['etiqueta_caseta']} · {t}_restos",
+                                   f"{r} restos de «{t}» son más de una caja ({factor}): o es «a+b» "
+                                   f"o está mal leído. Corrígelo contra la foto", factor, r)
+                except ValueError:
+                    continue
+        if casetas and not malas:
+            self.anota("V13", "ok", "todas", "Cajas y restos verosímiles en todas las casetas")
+
     # ------------------------------------------------------------------ R4
     def r4_bloque_derecho(self, rep):
         f = self.cx.execute("""
@@ -404,7 +438,8 @@ class Motor:
 ORDEN = [("V1", "v1_balance_aves"), ("V2", "v2_suma_contra_total"), ("V3", "v3_pct_declarado"),
          ("V4", "v4_balance_silo"), ("V5", "v5_casetas_contra_silos"), ("V6", "v6_envases"),
          ("V7", "v7_arrastre"), ("V8", "v8_edad"), ("V8b", "v8b_nacimiento"),
-         ("V9", "v9_capacidad"), ("V10", "v10_v11_coherencia"), ("R4", "r4_bloque_derecho")]
+         ("V9", "v9_capacidad"), ("V10", "v10_v11_coherencia"), ("V13", "v13_cajas_verosimiles"),
+         ("R4", "r4_bloque_derecho")]
 
 
 def validar(reportes=None):

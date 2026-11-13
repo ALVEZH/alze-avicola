@@ -162,6 +162,20 @@ Sobre la imagen: ya viene recortada y, salvo en la revisión inicial, enderezada
 alcanza a leer, esa celda va en «?» y se acabó — es una respuesta correcta, no
 una falla."""
 
+# Las pistas vienen de app.configuracion (lectura.pistas): lo que Control de Producción ve
+# repetirse al carear las lecturas contra su Excel (13-nov-2026: 57 leído 52, restos en la
+# columna de cajas). Se cargan al interpretar y viajan en las instrucciones del modelo.
+PISTAS = ""
+
+
+def sistema():
+    """Las instrucciones del modelo: el CONTEXTO fijo más las pistas de Configuración."""
+    if not PISTAS.strip():
+        return CONTEXTO
+    return (CONTEXTO + "\n\nPistas de Control de Producción (vienen de carear lecturas contra "
+            "su Excel; obedécelas):\n" + PISTAS.strip())
+
+
 # La revisión NO menciona los bloques por nombre en mayúsculas a propósito: los
 # clientes de prueba reconocen el bloque pedido por esas palabras.
 ESQUEMA_REVISION = {
@@ -298,7 +312,7 @@ class ClienteAnthropic:
             thinking={"type": "adaptive"},
             output_config={"effort": self.esfuerzo,
                            "format": {"type": "json_schema", "schema": esquema}},
-            system=CONTEXTO,
+            system=sistema(),
             messages=[{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": tipo_imagen(imagen),
                                              "data": base64.b64encode(imagen).decode()}},
@@ -408,7 +422,7 @@ class ClienteClaudeCode:
             "--input-format", "stream-json",
             "--output-format", "stream-json", "--verbose",
             "--json-schema", json.dumps(esquema),
-            "--system-prompt", CONTEXTO,
+            "--system-prompt", sistema(),
             "--tools", "",
             "--setting-sources", "",
             "--disable-slash-commands",
@@ -759,6 +773,8 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         except ValueError:
             holgura_capacidad = 10
         recortar = config(cx, "captura.recortar_hoja", "false") == "true"
+        global PISTAS
+        PISTAS = config(cx, "lectura.pistas", "") or ""
         zona = config(cx, "sistema.zona_horaria", "America/Mexico_City")
 
     if cliente is None:
