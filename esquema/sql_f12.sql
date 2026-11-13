@@ -50,3 +50,9 @@ UPDATE app.regla_validacion SET parametros = '{"cajas_max_tipo": 60, "holgura_av
   descripcion = 'Los tipos chicos (roto, manchado, frágil, yema, B1, extra) no traen más cajas que cajas_max_tipo; el bueno y el TOTAL no pueden pasar de lo que ponen las aves de la caseta (una pieza por ave al día, más holgura_aves_pct). Los restos de un tipo no llegan a una caja salvo con la forma «a+b». Cuando pasa, la lectura metió los restos en la columna de cajas o leyó un renglón corrido: la celda se señala para corregirla contra la foto'
   WHERE codigo='V13' AND parametros->>'cajas_max_tipo' = '150';
 SELECT codigo, parametros FROM app.regla_validacion WHERE codigo='V13';
+
+--  5. V13: el tope es físico para todos los tipos (aves de la caseta) y los restos sólo acusan
+--     pasadas restos_max_cajas cajas (S11 escribe 500 piezas sueltas de bueno a diario). Idempotente.
+UPDATE app.regla_validacion SET parametros = parametros || '{"restos_max_cajas": 3}'::jsonb
+  WHERE codigo='V13' AND NOT (parametros ? 'restos_max_cajas');
+SELECT codigo, parametros FROM app.regla_validacion WHERE codigo='V13';

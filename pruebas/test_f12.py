@@ -27,6 +27,7 @@ def test_la_regla_v13_existe_y_tiene_tope_editable():
     with db() as cx:
         r = cx.execute("SELECT activa, nivel, parametros FROM app.regla_validacion WHERE codigo='V13'").fetchone()
     assert r and r[0] and r[1] == "error" and r[2].get("cajas_max_tipo") == 60 and r[2].get("holgura_aves_pct") == 10
+    assert r[2].get("restos_max_cajas") == 3
 
 
 def test_una_seccion_grande_no_es_falso_positivo():
@@ -97,7 +98,7 @@ def test_restos_de_mas_de_una_caja_tambien_es_error():
         antes = cx.execute("SELECT fila, blanco_restos FROM alze.raw_produccion "
                            "WHERE reporte_id=%s AND upper(etiqueta_caseta)<>'TOTAL' ORDER BY fila LIMIT 1",
                            (REP,)).fetchone()
-        cx.execute("UPDATE alze.raw_produccion SET blanco_restos='1255' WHERE reporte_id=%s AND fila=%s",
+        cx.execute("UPDATE alze.raw_produccion SET blanco_restos='1255' WHERE reporte_id=%s AND fila=%s",  # > 3 cajas
                    (REP, antes[0]))
     try:
         normalizar([REP]); validar([REP])

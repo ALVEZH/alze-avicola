@@ -369,32 +369,36 @@ class Motor:
         restos en la columna de cajas y dio 2.2 millones de piezas en un día: ninguna
         regla lo vio porque todas comparan contra el papel, y el papel no traía TOTAL.
         """
-        # Dos topes: los tipos chicos (roto, manchado, frágil, yema, b1, extra) no pasan de
-        # cajas_max_tipo; el bueno y el TOTAL no pueden pasar de lo que ponen las aves de la
-        # caseta (una pieza por ave al día, con holgura). S09 y S11 traen 220 y 260 cajas
-        # legítimas: un tope fijo las acusaba (medido el 13-nov-2026, 61 falsos positivos).
+        # El tope de cualquier tipo es físico: una caseta no pone más piezas que aves tiene
+        # (con holgura_aves_pct). Sin aves conocidas, cajas_max_tipo para los tipos chicos y
+        # cinco veces eso para el bueno y el TOTAL. Un tope fijo acusaba a S09 y S11 (220 cajas
+        # de bueno, 70 de B1, legítimas con 107 mil aves; medido el 13-nov-2026).
+        # Los restos sólo son error si pasan de restos_max_cajas cajas sin la forma «a+b»:
+        # S11 escribe 500 piezas sueltas de bueno a diario y eso es real.
+        from normalizador import etiqueta_caseta
         tope_chico = int(self._param("V13", "cajas_max_tipo", 60))
         holgura = 1 + float(self._param("V13", "holgura_aves_pct", 10)) / 100
+        restos_max = float(self._param("V13", "restos_max_cajas", 3))
         filas = self.cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s",
                                 (rep,)).fetchall()
         aves = {}
         for e in self.cx.execute("SELECT etiqueta_caseta, ex_inicial, ex_final FROM alze.raw_existencia "
                                  "WHERE reporte_id=%s", (rep,)).fetchall():
             try:
-                aves[(e["etiqueta_caseta"] or "").strip().upper()] = max(
+                aves[etiqueta_caseta(e["etiqueta_caseta"] or "")] = max(
                     float(_limpia(e["ex_inicial"]) or 0), float(_limpia(e["ex_final"]) or 0))
             except ValueError:
                 continue
         casetas = [f for f in filas if (f["etiqueta_caseta"] or "").upper() != "TOTAL"]
         malas = 0
         for f in casetas:
-            n_aves = aves.get((f["etiqueta_caseta"] or "").strip().upper())
+            n_aves = aves.get(etiqueta_caseta(f["etiqueta_caseta"] or ""))
             for t in TIPOS + ["total"]:
                 factor = self.por_extra if t == "extra" else self.por_caja
-                if t in ("blanco", "total"):
-                    tope = int(n_aves * holgura / factor) + 1 if n_aves else tope_chico * 5
+                if n_aves:
+                    tope = int(n_aves * holgura / factor) + 1
                 else:
-                    tope = tope_chico
+                    tope = tope_chico * 5 if t in ("blanco", "total") else tope_chico
                 c, r = _limpia(f[f"{t}_cajas"]), _limpia(f[f"{t}_restos"])
                 try:
                     if c and c != ILEGIBLE and float(c) > tope:
@@ -403,11 +407,11 @@ class Motor:
                                    f"{c} cajas de «{t}» no es verosímil (tope {tope}): parece el "
                                    f"resto metido en la columna de cajas. Corrígelo contra la foto",
                                    tope, c)
-                    if r and r != ILEGIBLE and "+" not in r and float(r) >= factor:
+                    if r and r != ILEGIBLE and "+" not in r and float(r) >= factor * restos_max:
                         malas += 1
                         self.anota("V13", "error", f"caseta {f['etiqueta_caseta']} · {t}_restos",
-                                   f"{r} restos de «{t}» son más de una caja ({factor}): o es «a+b» "
-                                   f"o está mal leído. Corrígelo contra la foto", factor, r)
+                                   f"{r} restos de «{t}» son más de {restos_max:g} cajas: o es «a+b» "
+                                   f"o está mal leído. Corrígelo contra la foto", int(factor * restos_max), r)
                 except ValueError:
                     continue
         if casetas and not malas:
