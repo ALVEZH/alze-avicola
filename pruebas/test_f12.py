@@ -26,7 +26,38 @@ def _v13(cx):
 def test_la_regla_v13_existe_y_tiene_tope_editable():
     with db() as cx:
         r = cx.execute("SELECT activa, nivel, parametros FROM app.regla_validacion WHERE codigo='V13'").fetchone()
-    assert r and r[0] and r[1] == "error" and r[2].get("cajas_max_tipo") == 150
+    assert r and r[0] and r[1] == "error" and r[2].get("cajas_max_tipo") == 60 and r[2].get("holgura_aves_pct") == 10
+
+
+def test_una_seccion_grande_no_es_falso_positivo():
+    """S09 trae 220 cajas de bueno en una caseta de 107 mil aves: eso es legítimo."""
+    with db() as cx:
+        antes = cx.execute("SELECT fila, blanco_cajas FROM alze.raw_produccion "
+                           "WHERE reporte_id=%s AND upper(etiqueta_caseta)<>'TOTAL' ORDER BY fila LIMIT 1",
+                           (REP,)).fetchone()
+        aves = cx.execute("SELECT ex_inicial FROM alze.raw_existencia WHERE reporte_id=%s "
+                          "AND etiqueta_caseta=(SELECT etiqueta_caseta FROM alze.raw_produccion "
+                          "WHERE reporte_id=%s AND fila=%s)", (REP, REP, antes[0])).fetchone()
+        tope = int(float(aves[0]) * 1.1 / 360)
+        cx.execute("UPDATE alze.raw_produccion SET blanco_cajas=%s WHERE reporte_id=%s AND fila=%s",
+                   (str(tope), REP, antes[0]))
+    try:
+        normalizar([REP]); validar([REP])
+        with db() as cx:
+            v = _v13(cx)
+        assert not any(n == "error" and "blanco_cajas" in e for n, e, _ in v), v
+        with db() as cx:
+            cx.execute("UPDATE alze.raw_produccion SET blanco_cajas=%s WHERE reporte_id=%s AND fila=%s",
+                       (str(tope + 5), REP, antes[0]))
+        normalizar([REP]); validar([REP])
+        with db() as cx:
+            v = _v13(cx)
+        assert any(n == "error" and "blanco_cajas" in e for n, e, _ in v), "Más cajas que aves sí es error"
+    finally:
+        with db() as cx:
+            cx.execute("UPDATE alze.raw_produccion SET blanco_cajas=%s WHERE reporte_id=%s AND fila=%s",
+                       (antes[1], REP, antes[0]))
+        normalizar([REP]); validar([REP])
 
 
 def test_una_hoja_normal_pasa_v13():

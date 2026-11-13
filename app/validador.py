@@ -369,14 +369,32 @@ class Motor:
         restos en la columna de cajas y dio 2.2 millones de piezas en un día: ninguna
         regla lo vio porque todas comparan contra el papel, y el papel no traía TOTAL.
         """
-        tope = int(self._param("V13", "cajas_max_tipo", 150))
+        # Dos topes: los tipos chicos (roto, manchado, frágil, yema, b1, extra) no pasan de
+        # cajas_max_tipo; el bueno y el TOTAL no pueden pasar de lo que ponen las aves de la
+        # caseta (una pieza por ave al día, con holgura). S09 y S11 traen 220 y 260 cajas
+        # legítimas: un tope fijo las acusaba (medido el 13-nov-2026, 61 falsos positivos).
+        tope_chico = int(self._param("V13", "cajas_max_tipo", 60))
+        holgura = 1 + float(self._param("V13", "holgura_aves_pct", 10)) / 100
         filas = self.cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s",
                                 (rep,)).fetchall()
+        aves = {}
+        for e in self.cx.execute("SELECT etiqueta_caseta, ex_inicial, ex_final FROM alze.raw_existencia "
+                                 "WHERE reporte_id=%s", (rep,)).fetchall():
+            try:
+                aves[(e["etiqueta_caseta"] or "").strip().upper()] = max(
+                    float(_limpia(e["ex_inicial"]) or 0), float(_limpia(e["ex_final"]) or 0))
+            except ValueError:
+                continue
         casetas = [f for f in filas if (f["etiqueta_caseta"] or "").upper() != "TOTAL"]
         malas = 0
         for f in casetas:
+            n_aves = aves.get((f["etiqueta_caseta"] or "").strip().upper())
             for t in TIPOS + ["total"]:
                 factor = self.por_extra if t == "extra" else self.por_caja
+                if t in ("blanco", "total"):
+                    tope = int(n_aves * holgura / factor) + 1 if n_aves else tope_chico * 5
+                else:
+                    tope = tope_chico
                 c, r = _limpia(f[f"{t}_cajas"]), _limpia(f[f"{t}_restos"])
                 try:
                     if c and c != ILEGIBLE and float(c) > tope:

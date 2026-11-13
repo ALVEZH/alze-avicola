@@ -42,3 +42,11 @@ ALTER TABLE alze.correccion ADD CONSTRAINT correccion_origen_check
   CHECK (origen = ANY (ARRAY['claude'::text, 'control_produccion'::text, 'campo'::text,
                              'excel_control_produccion'::text]));
 SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='correccion_origen_check';
+
+--  4. V13 con dos topes (13-nov-2026, misma tarde): cajas_max_tipo para los tipos chicos y
+--     holgura_aves_pct para el bueno y el TOTAL, que no pueden pasar de las aves de la caseta.
+--     Un tope fijo de 150 acusaba a S09 y S11 (220 y 260 cajas legítimas). Idempotente.
+UPDATE app.regla_validacion SET parametros = '{"cajas_max_tipo": 60, "holgura_aves_pct": 10}'::jsonb,
+  descripcion = 'Los tipos chicos (roto, manchado, frágil, yema, B1, extra) no traen más cajas que cajas_max_tipo; el bueno y el TOTAL no pueden pasar de lo que ponen las aves de la caseta (una pieza por ave al día, más holgura_aves_pct). Los restos de un tipo no llegan a una caja salvo con la forma «a+b». Cuando pasa, la lectura metió los restos en la columna de cajas o leyó un renglón corrido: la celda se señala para corregirla contra la foto'
+  WHERE codigo='V13' AND parametros->>'cajas_max_tipo' = '150';
+SELECT codigo, parametros FROM app.regla_validacion WHERE codigo='V13';
