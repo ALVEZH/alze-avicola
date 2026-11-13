@@ -1,0 +1,35 @@
+-- sql_f12.sql — lo que enseñó carear las lecturas contra el Excel de Control de Producción (13-nov-2026)
+--
+--  1. V13 «Cajas verosímiles»: una caseta no puede traer en un tipo más cajas que el tope ni
+--     restos de más de una caja sin la forma «a+b». La hoja 26-11-04-S01 (foto borrosa, TOTAL
+--     ilegible) metió los restos en la columna de cajas y dio 2.2 millones de piezas en un día.
+--  2. lectura.pistas: texto que se agrega a las instrucciones del lector. Se siembra con los
+--     patrones medidos el 13-nov; Control de Producción lo edita desde Configuración.
+--
+-- Idempotente (ON CONFLICT DO NOTHING). Reversa:
+--   DELETE FROM app.regla_validacion WHERE codigo='V13';
+--   DELETE FROM app.configuracion WHERE clave='lectura.pistas';
+
+INSERT INTO app.regla_validacion
+  (codigo,nombre,descripcion,formula,bloque,nivel,activa,parametros,es_sistema,orden)
+VALUES ('V13','Cajas verosímiles',
+ 'En una caseta ningún tipo de huevo puede traer más cajas que el tope (cajas_max_tipo) ni restos de más de una caja sin la forma «a+b». Cuando pasa, la lectura metió los restos en la columna de cajas o leyó un renglón corrido: la celda se señala para corregirla contra la foto',
+ 'cajas_tipo <= cajas_max_tipo y restos < piezas_por_caja','produccion','error',TRUE,
+ '{"cajas_max_tipo": 150}'::jsonb,TRUE,14)
+ON CONFLICT (codigo) DO NOTHING;
+
+INSERT INTO app.configuracion
+  (clave,grupo,etiqueta,descripcion,valor,valor_default,tipo,nivel_edicion,requerido,orden)
+VALUES
+ ('lectura.pistas','Interpretación','Pistas para el lector',
+  'Texto que se agrega a las instrucciones del modelo al leer cada hoja. Aquí se escriben los errores que Control de Producción ve repetirse (qué dígito se confunde, qué columna se corre). Sembrado el 13-nov-2026 con lo que enseñó carear las lecturas contra el Excel de producción',
+  NULL,
+  '- En cajas, el 7 manuscrito se parece al 2 (57 se ha leído 52) y el 4 al 9: cuando dudes, comprueba contra el TOTAL de piezas y el % de postura del renglón.
+- Las cajas de ROTO, MANCHADO, FRÁGIL y YEMA son pocas (casi siempre de 0 a 9). Un número de tres cifras en una columna de CAJAS es el RESTO de al lado: no lo pongas en cajas.
+- La columna TOTAL es la del borde derecho: si la foto la corta o la tapa, deja «?» en TOTAL; nunca la reconstruyas sumando.
+- Los renglones van apretados: comprueba que cada TOTAL es del mismo renglón que su caseta (la existencia de aves del renglón ayuda: el % de postura debe quedar entre 60 y 100).',
+  'texto','operador',FALSE,9)
+ON CONFLICT (clave) DO NOTHING;
+
+SELECT codigo, nivel, activa, parametros FROM app.regla_validacion WHERE codigo='V13';
+SELECT clave, length(coalesce(valor,valor_default)) AS largo FROM app.configuracion WHERE clave='lectura.pistas';

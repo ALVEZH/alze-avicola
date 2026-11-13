@@ -17,6 +17,11 @@
   {% elif f.tipo=='opcion' %}
     <select name="cfg:{{ f.clave }}" {% if not f.editable %}disabled{% endif %}>
       {% for o in (f.opciones or '').split('|') %}<option {% if f.valor_visible==o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+  {% elif f.tipo=='texto' and (f.valor_visible or '')|length > 120 or '
+' in (f.valor_visible or '') %}
+    {# un texto largo (las pistas al lector) se edita en varias líneas: un input se come los saltos #}
+    <textarea name="cfg:{{ f.clave }}" rows="7" style="width:100%;font:inherit"
+      {% if not f.editable %}disabled{% endif %}>{{ f.valor_visible or '' }}</textarea>
   {% else %}
     <input name="cfg:{{ f.clave }}" value="{{ f.valor_visible or '' }}"
       {% if f.tipo=='hora' %}placeholder="HH:MM"{% endif %}
