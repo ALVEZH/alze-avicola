@@ -392,7 +392,9 @@ class Motor:
         casetas = [f for f in filas if (f["etiqueta_caseta"] or "").upper() != "TOTAL"]
         malas = 0
         for f in casetas:
-            n_aves = aves.get(etiqueta_caseta(f["etiqueta_caseta"] or ""))
+            # Si el renglón de existencia no trae etiqueta (pasa en S09 y S11), vale la caseta
+            # más grande de la hoja: sigue siendo un tope físico, sólo más holgado.
+            n_aves = aves.get(etiqueta_caseta(f["etiqueta_caseta"] or "")) or max(aves.values(), default=None)
             for t in TIPOS + ["total"]:
                 factor = self.por_extra if t == "extra" else self.por_caja
                 if n_aves:
