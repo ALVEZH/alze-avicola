@@ -385,10 +385,13 @@ class Motor:
         for e in self.cx.execute("SELECT etiqueta_caseta, ex_inicial, ex_final FROM alze.raw_existencia "
                                  "WHERE reporte_id=%s", (rep,)).fetchall():
             try:
-                aves[etiqueta_caseta(e["etiqueta_caseta"] or "")] = max(
-                    float(_limpia(e["ex_inicial"]) or 0), float(_limpia(e["ex_final"]) or 0))
+                k = etiqueta_caseta(e["etiqueta_caseta"] or "")
+                # una etiqueta repetida (S10 trae dos «4») se queda con la caseta más grande
+                aves[k] = max(aves.get(k, 0), float(_limpia(e["ex_inicial"]) or 0),
+                              float(_limpia(e["ex_final"]) or 0))
             except ValueError:
                 continue
+        aves = {k: v for k, v in aves.items() if v}
         casetas = [f for f in filas if (f["etiqueta_caseta"] or "").upper() != "TOTAL"]
         malas = 0
         for f in casetas:
@@ -399,6 +402,8 @@ class Motor:
                 factor = self.por_extra if t == "extra" else self.por_caja
                 if n_aves:
                     tope = int(n_aves * holgura / factor) + 1
+                elif not aves:
+                    tope = tope_chico * 5          # la hoja no trae existencia legible: holgado
                 else:
                     tope = tope_chico * 5 if t in ("blanco", "total") else tope_chico
                 c, r = _limpia(f[f"{t}_cajas"]), _limpia(f[f"{t}_restos"])
