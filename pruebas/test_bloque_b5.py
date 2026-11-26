@@ -290,10 +290,13 @@ def test_sin_llave_configurada_lo_dice_claro_y_no_truena():
         try:
             r = interprete.interpretar(iid)
             assert r["ok"] is False and r.get("sin_llave") is True
-            # Con el candado puesto NO debe ofrecer la llave como salida:
-            # sería mandarlo justo a lo que pidió evitar.
+            # Con el candado puesto NO ofrece la llave como salida («inicia sesión»); con el
+            # candado quitado (DEC-016) la ofrece junto a la suscripción («iniciar sesión… o
+            # configurar una llave»). En los dos casos dice claro que falta la credencial.
             assert "suscripci" in r["motivo"].lower()
-            assert "inicia sesión" in r["motivo"].lower()
+            assert "sesión" in r["motivo"].lower()
+            if interprete.solo_suscripcion():
+                assert "configurar una llave" not in r["motivo"].lower()
         finally:
             monkeypatch.undo()
             if ambiente:
