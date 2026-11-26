@@ -289,10 +289,40 @@ def sesion_del_cliente():
 
 
 # ============================================================ cliente modelo
+def _esquema_api(e):
+    """
+    La API de mensajes rechaza un esquema con más de unos 20 campos de tipo unión
+    («string|null»): «Schemas contains too many parameters with union types». El bloque de
+    producción trae 22. Las celdas se piden como string y la vacía viaja como «», que
+    `_sin_vacios` vuelve null: el resto del flujo ve exactamente lo mismo que con el cliente
+    de la máquina. Medido el 25-nov-2026: con el esquema original la API contestaba 400 en
+    todas las hojas, así que el modo facturado nunca había leído una.
+    """
+    if isinstance(e, dict):
+        if e.get("type") == ["string", "null"]:
+            e = {**e, "type": "string"}
+        return {k: _esquema_api(v) for k, v in e.items()}
+    if isinstance(e, list):
+        return [_esquema_api(x) for x in e]
+    return e
+
+
+def _sin_vacios(d):
+    """«» → null en cada celda de cada renglón (y en el encabezado, que es un solo objeto)."""
+    if isinstance(d, dict):
+        return {k: (None if v == "" else _sin_vacios(v)) for k, v in d.items()}
+    if isinstance(d, list):
+        return [_sin_vacios(x) for x in d]
+    return d
+
+
 class ClienteAnthropic:
     """Envoltura mínima sobre el SDK. Se puede sustituir en las pruebas."""
 
-    def __init__(self, api_key=None, modelo="claude-opus-5", esfuerzo="high"):
+    fuente = "llave"
+
+    def __init__(self, api_key=None, modelo="claude-opus-5", esfuerzo="high",
+                 max_tokens=32000, precios=(4.0, 20.0)):
         # Segunda barrera, a proposito. La primera es que `interpretar` no lo
         # elige; esta impide construirlo aunque alguien lo llame directo.
         if solo_suscripcion():
@@ -304,23 +334,33 @@ class ClienteAnthropic:
         self.cliente = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
         self.modelo = modelo
         self.esfuerzo = esfuerzo
+        self.max_tokens = int(max_tokens or 32000)
+        # (entrada, salida) en USD por millón de fichas: vienen de Configuración, no del código.
+        self.precios = tuple(float(x) for x in precios)
 
     def leer(self, imagen: bytes, instruccion: str, esquema: dict) -> tuple[dict, dict]:
         r = self.cliente.messages.create(
             model=self.modelo,
-            max_tokens=16000,
+            max_tokens=self.max_tokens,
             thinking={"type": "adaptive"},
             output_config={"effort": self.esfuerzo,
-                           "format": {"type": "json_schema", "schema": esquema}},
+                           "format": {"type": "json_schema", "schema": _esquema_api(esquema)}},
             system=sistema(),
             messages=[{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": tipo_imagen(imagen),
                                              "data": base64.b64encode(imagen).decode()}},
                 {"type": "text", "text": instruccion},
             ]}])
-        texto = next((b.text for b in r.content if b.type == "text"), "{}")
         uso = {"entrada": r.usage.input_tokens, "salida": r.usage.output_tokens}
-        return json.loads(texto), uso
+        # Con el pensamiento adaptativo las fichas de pensar cuentan dentro del tope: una hoja
+        # difícil se cortaba a media respuesta y llegaba como JSON roto. Mejor un error con nombre.
+        if r.stop_reason == "max_tokens":
+            raise RuntimeError(f"La respuesta se cortó por el tope de fichas ({self.max_tokens}); "
+                               "súbelo en Configuración → Interpretación (modelo.max_tokens).")
+        if r.stop_reason == "refusal":
+            raise RuntimeError("El modelo se negó a leer la foto (refusal).")
+        texto = next((b.text for b in r.content if b.type == "text"), "{}")
+        return _sin_vacios(json.loads(texto)), uso
 
 
 class ClienteDemostracion:
@@ -757,6 +797,13 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         modelo = config(cx, "modelo.nombre", "claude-opus-5")
         esfuerzo = config(cx, "modelo.esfuerzo", "high")
         api_key = config(cx, "modelo.api_key")
+        max_tokens = config(cx, "modelo.max_tokens", "32000")
+        precios = (config(cx, "modelo.precio_entrada_usd_m", "4"),
+                   config(cx, "modelo.precio_salida_usd_m", "20"))
+        try:
+            desvio_aves = int(config(cx, "captura.aves_desvio_pct", "25"))
+        except ValueError:
+            desvio_aves = 25
         if doble is None:
             doble = config(cx, "captura.doble_lectura", "true") == "true"
         revisar = config(cx, "captura.revision_previa", "true") == "true"
@@ -785,7 +832,7 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
             # Con llave se usa el SDK; sin llave, el cliente de la maquina, que
             # corre sobre la suscripcion y no genera factura.
             if fuente in ("llave", "llave_ambiente"):
-                cliente = ClienteAnthropic(api_key, modelo, esfuerzo)
+                cliente = ClienteAnthropic(api_key, modelo, esfuerzo, max_tokens, precios)
             else:
                 cliente = ClienteClaudeCode(modelo=modelo)
         except ImportError:
@@ -935,7 +982,8 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
 
     if not simulado and not resultado["parcial"]:
         problema = revisar_casetas(cabeza["seccion"], resultado["bloques"], minimo_censo,
-                                   holgura_capacidad)
+                                   holgura_capacidad, fecha=cabeza.get("fecha"),
+                                   desvio_pct=desvio_aves)
         if problema:
             return detener(f"Sección dudosa: {problema}. Se aparta para captura a mano.",
                            requiere_captura=True, seccion_dudosa=True)
@@ -943,10 +991,17 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
     return _cerrar(resultado, cliente, inicio)
 
 
-def revisar_casetas(seccion, bloques, minimo_pct, holgura_pct=10):
+def revisar_casetas(seccion, bloques, minimo_pct, holgura_pct=10, fecha=None, desvio_pct=25):
     """
     ¿Las casetas de la hoja son de la sección que se leyó? Devuelve None, o el
     motivo si no.
+
+    Y la tercera barrera (25-nov-2026): la hoja 26-11-21-S01 era de S04 —la «4» del
+    encabezado leída «1»— y pasó el censo y la capacidad porque S04 cabe dentro de S01.
+    Lo que no cuadraba eran las aves: cada caseta traía la mitad de la última existencia
+    conocida de la parvada de S01. Si la mayoría de las casetas se aleja más de
+    `desvio_pct` de esa existencia, la hoja no es de ahí y se aparta. `desvio_pct` = 0 apaga
+    la revisión; sin existencia previa (parvada nueva) no hay contra qué carear.
 
     La hoja 1410 es de la sección 4 —casetas 1, 3, 4, 5 y 6, la 2 vacía, igual
     que su censo— y las dos lecturas tomaron por «9» el 4 medio cortado de la
@@ -987,6 +1042,33 @@ def revisar_casetas(seccion, bloques, minimo_pct, holgura_pct=10):
         if tope and aves and aves * 100 > tope * (100 + holgura_pct):
             return (f"la caseta {f['caseta']} trae {aves:,} aves y en {seccion} caben "
                     f"{tope:,}")
+    if not desvio_pct or not fecha:
+        return None
+    try:
+        dia = date.fromisoformat(str(fecha)[:10])
+    except ValueError:
+        return None          # la fecha ya se revisó antes; si no es fecha, no hay contra qué carear
+    with _cx() as cx:
+        ultimas = cx.execute(
+            """SELECT DISTINCT ON (p.parvada_id) p.etiqueta_reporte, fe.ex_final, fe.fecha
+                 FROM alze.fact_existencia fe
+                 JOIN alze.parvada p USING (parvada_id)
+                 JOIN alze.dim_caseta c ON c.caseta_id = p.caseta_id
+                WHERE c.unidad_id = %s AND fe.vigente AND fe.fecha < %s AND fe.ex_final > 0
+                ORDER BY p.parvada_id, fe.fecha DESC""", (seccion, dia)).fetchall()
+    conocida = {etiqueta_caseta(r["etiqueta_reporte"]): r["ex_final"] for r in ultimas}
+    lejos, careadas = [], 0
+    for f in bloques.get("existencia", []):
+        aves = a_entero(f.get("ex_inicial")) or a_entero(f.get("ex_final"))
+        ref = conocida.get(f.get("caseta"))
+        if not (aves and ref):
+            continue
+        careadas += 1
+        if abs(aves - ref) * 100 > ref * desvio_pct:
+            lejos.append(f"{f['caseta']}: {aves:,} contra {ref:,}")
+    if careadas and len(lejos) * 2 > careadas:
+        return (f"las aves no son las de {seccion}: {len(lejos)} de {careadas} casetas se alejan más "
+                f"de {desvio_pct}% de la última existencia conocida ({'; '.join(lejos)})")
     return None
 
 
@@ -1000,8 +1082,9 @@ def _cerrar(resultado, cliente, inicio):
         resultado["costo_usd"] = None
         resultado["consumo"] = "plan"
     else:
+        pe, ps = getattr(cliente, "precios", (4.0, 20.0))
         resultado["costo_usd"] = round(
-            resultado["uso"]["entrada"] / 1e6 * 5 + resultado["uso"]["salida"] / 1e6 * 25, 4)
+            resultado["uso"]["entrada"] / 1e6 * pe + resultado["uso"]["salida"] / 1e6 * ps, 4)
         resultado["consumo"] = "facturado"
     return resultado
 
