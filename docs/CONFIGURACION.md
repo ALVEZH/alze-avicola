@@ -63,6 +63,11 @@ Todo lo que se puede cambiar sin tocar código. Los secretos no se muestran comp
 | `modelo.nombre` | claude-opus-5 | root | Modelo que interpreta las fotos |
 | `modelo.api_key` | (secreto) | root | Llave de Anthropic. Vacia = usar la suscripcion |
 | `modelo.esfuerzo` | high | root | Mas esfuerzo = mas exactitud y mas costo |
+| `modelo.max_tokens` | 32000 | root | Tope de fichas por respuesta, contando las de pensar. Si una hoja difícil se corta a media respuesta, se sube (F14) |
+| `modelo.precio_entrada_usd_m` | 4 | root | USD por millón de fichas de entrada. Con él se calcula el costo de cada hoja leída por la API (F14) |
+| `modelo.precio_salida_usd_m` | 20 | root | USD por millón de fichas de salida (F14) |
+| `captura.aves_desvio_pct` | 25 | operador | Las aves de cada caseta se carean con la última existencia de su parvada; si la mayoría se aleja más de este %, la hoja no es de esa sección y se aparta. 0 apaga la revisión (F14: la hoja «S01» del 21-nov-2026 era de S04) |
+| `lectura.pistas` | (texto) | operador | Lo que se agrega a las instrucciones del lector: los errores que Control de Producción ve repetirse al carear contra su Excel (F12) |
 
 ## Reglas de negocio
 

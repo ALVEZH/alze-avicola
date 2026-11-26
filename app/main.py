@@ -2816,7 +2816,9 @@ def _cliente_de_prueba(modo):
         if fuente in ("llave", "llave_ambiente"):
             return interprete.ClienteAnthropic(
                 config("modelo.api_key"), config("modelo.nombre", "claude-opus-5"),
-                config("modelo.esfuerzo", "high")), None
+                config("modelo.esfuerzo", "high"), config("modelo.max_tokens", "32000"),
+                (config("modelo.precio_entrada_usd_m", "4"),
+                 config("modelo.precio_salida_usd_m", "20"))), None
         return interprete.ClienteClaudeCode(
             modelo=config("modelo.nombre", "claude-opus-5")), None
     except ImportError:
