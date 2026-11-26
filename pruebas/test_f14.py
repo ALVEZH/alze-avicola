@@ -60,16 +60,31 @@ class _Respuesta:
         self.stop_reason = stop
 
 
+class _Flujo:
+    """Lo que devuelve messages.stream(): un contexto cuyo get_final_message() arma la respuesta."""
+    def __init__(self, respuesta):
+        self.respuesta = respuesta
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get_final_message(self):
+        return self.respuesta
+
+
 class _SDK:
     """Un SDK de mentira que guarda lo que se le pidió y contesta lo que se le diga."""
     def __init__(self, respuesta):
         self.pedido = None
-        self.messages = types.SimpleNamespace(create=self._create)
+        self.messages = types.SimpleNamespace(stream=self._stream)
         self.respuesta = respuesta
 
-    def _create(self, **kw):
+    def _stream(self, **kw):
         self.pedido = kw
-        return self.respuesta
+        return _Flujo(self.respuesta)
 
 
 @pytest.mark.parametrize("candado", ["false"], indirect=True)

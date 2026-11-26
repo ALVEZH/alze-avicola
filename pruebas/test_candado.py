@@ -109,12 +109,24 @@ def test_el_candado_solo_lo_puede_quitar_root():
     assert v == "true", "Un operador pudo quitar el candado de costo"
 
 
-def test_hoy_no_hay_ninguna_llave_configurada():
-    """Verificación del estado, no solo del mecanismo."""
+def test_si_hay_llave_configurada_es_a_proposito_y_quedo_en_la_auditoria():
+    """
+    Verificación del estado, no solo del mecanismo. Hasta el 25-nov-2026 aquí se exigía que
+    no hubiera llave. Ese día Victor pidió leer por la API («usa la API que ya tenemos»): la
+    llave existe, pero sólo vale si el candado se quitó a propósito y las dos cosas quedaron
+    en la auditoría. Una llave con el candado puesto, o sin rastro, sigue siendo una falla.
+    """
     with db() as cx:
-        v = cx.execute("SELECT valor FROM app.configuracion "
-                       "WHERE clave='modelo.api_key'").fetchone()[0]
-    assert v is None, "Apareció una llave de API en la configuración"
+        v = cx.execute("SELECT valor FROM app.configuracion WHERE clave='modelo.api_key'").fetchone()[0]
+        if v is None:
+            return
+        candado = cx.execute("SELECT valor FROM app.configuracion "
+                             "WHERE clave='modelo.solo_suscripcion'").fetchone()[0]
+        rastro = cx.execute("SELECT count(*) FROM app.auditoria WHERE entidad='configuracion' "
+                            "AND accion='config_editar' AND llave IN ('modelo.api_key','modelo.solo_suscripcion')"
+                            ).fetchone()[0]
+    assert candado == "false", "Hay una llave de API pero el candado sigue puesto: alguien la dejó a medias"
+    assert rastro >= 2, "La llave y el candado cambiaron sin quedar en la auditoría"
 
 
 def test_el_cliente_de_suscripcion_limpia_el_ambiente(monkeypatch):
