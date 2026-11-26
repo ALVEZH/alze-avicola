@@ -1353,10 +1353,13 @@ def procesar_una(imagen_id, cliente=None, procesado_por="interprete"):
         # No se guardó (reporte firmado, ya tomado por otra foto, sección fuera
         # del catálogo): si se quedara «recibida» se releería en cada corrida.
         estado = apartar(imagen_id, {**g, "requiere_captura": True})
-        return {**g, "imagen_id": imagen_id, "estado": estado,
+        return {**g, "imagen_id": imagen_id, "estado": estado, "costo_usd": r.get("costo_usd"),
                 "segundos": r.get("segundos"), "limite": False}, r
     estado = apartar(imagen_id, r)
+    # El costo viaja también cuando la foto se descarta o se aparta: la revisión y el
+    # encabezado ya se pagaron, y el gasto del día se cuenta completo (Z13, 26-nov-2026).
     return {"ok": False, "imagen_id": imagen_id, "motivo": r.get("motivo"), "estado": estado,
+            "costo_usd": r.get("costo_usd"),
             "segundos": r.get("segundos"), "limite": bool(r.get("limite"))}, r
 
 

@@ -176,3 +176,16 @@ def test_una_parvada_nueva_sin_existencia_previa_no_se_aparta():
     # Antes de cualquier existencia registrada no hay contra qué carear
     assert interprete.revisar_casetas(unidad, _bloques({k: v // 2 for k, v in conocida.items()}), 50, 10,
                                       fecha=date(2000, 1, 1).isoformat(), desvio_pct=25) is None
+
+
+def test_el_costo_viaja_aunque_la_foto_se_descarte():
+    """Z13 (26-nov-2026): la revisión de una foto que no es hoja ya se pagó; el gasto del día la cuenta."""
+    from test_bloque_b5 import ClienteFalso, imagen_de_prueba, jpeg, limpiar_todo
+    iid, huella = imagen_de_prueba(jpeg("jerga-costo"))
+    try:
+        cliente = ClienteFalso(revision={"es_reporte": False, "arriba": "arriba", "que_es": "una jerga"})
+        g, r = interprete.procesar_una(iid, cliente=cliente)
+        assert g["ok"] is False and g["estado"] == "descartada"
+        assert "costo_usd" in g and g["costo_usd"] == r.get("costo_usd")
+    finally:
+        limpiar_todo(huella)
