@@ -75,19 +75,24 @@ def test_p22_capacidad_de_caseta_es_editable():
 
 
 def test_p22_se_puede_dar_de_alta_la_caseta_faltante():
-    """S06-C6 y S06-C7 existen en el censo pero no en el catalogo."""
+    """
+    Una caseta que el papel trae y el catálogo no se da de alta desde la pantalla.
+
+    Antes usaba S06-C6, que entonces no existía; desde sql_f13 (13-nov-2026) S06-C6 está en el
+    catálogo con su parvada, y borrarla rompía la llave foránea. Se usa una caseta que no existe.
+    """
     c, _ = entrar("pr_oper")
     with db() as cx:
-        cx.execute("DELETE FROM alze.dim_caseta WHERE caseta_id='S06-C6'")
+        cx.execute("DELETE FROM alze.dim_caseta WHERE caseta_id='S06-C99'")
     r = c.post("/catalogos/casetas",
-               data={"accion": "crear", "campo_caseta_id": "S06-C6", "campo_unidad_id": "S06",
-                     "campo_caseta": "6", "campo_capacidad_aves": "18000"},
+               data={"accion": "crear", "campo_caseta_id": "S06-C99", "campo_unidad_id": "S06",
+                     "campo_caseta": "99", "campo_capacidad_aves": "18000"},
                follow_redirects=False)
     assert r.status_code == 303
     with db() as cx:
         fila = cx.execute("SELECT capacidad_aves FROM alze.dim_caseta "
-                          "WHERE caseta_id='S06-C6'").fetchone()
-        cx.execute("DELETE FROM alze.dim_caseta WHERE caseta_id='S06-C6'")
+                          "WHERE caseta_id='S06-C99'").fetchone()
+        cx.execute("DELETE FROM alze.dim_caseta WHERE caseta_id='S06-C99'")
     assert fila and fila[0] == 18000
 
 
