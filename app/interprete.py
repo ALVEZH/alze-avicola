@@ -339,7 +339,11 @@ class ClienteAnthropic:
         self.precios = tuple(float(x) for x in precios)
 
     def leer(self, imagen: bytes, instruccion: str, esquema: dict) -> tuple[dict, dict]:
-        r = self.cliente.messages.create(
+        # En flujo (stream) a propósito: con un tope de 32 000 fichas el SDK se niega a mandar
+        # la petición sin flujo («Streaming is required for operations that may take longer
+        # than 10 minutes»; la foto 4299 lo demostró el 26-nov-2026). La respuesta completa se
+        # arma igual al final.
+        with self.cliente.messages.stream(
             model=self.modelo,
             max_tokens=self.max_tokens,
             thinking={"type": "adaptive"},
@@ -350,7 +354,8 @@ class ClienteAnthropic:
                 {"type": "image", "source": {"type": "base64", "media_type": tipo_imagen(imagen),
                                              "data": base64.b64encode(imagen).decode()}},
                 {"type": "text", "text": instruccion},
-            ]}])
+            ]}]) as flujo:
+            r = flujo.get_final_message()
         uso = {"entrada": r.usage.input_tokens, "salida": r.usage.output_tokens}
         # Con el pensamiento adaptativo las fichas de pensar cuentan dentro del tope: una hoja
         # difícil se cortaba a media respuesta y llegaba como JSON roto. Mejor un error con nombre.
