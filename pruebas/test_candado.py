@@ -42,9 +42,11 @@ def test_el_candado_nace_puesto():
                        ).fetchone()
     assert f is not None, "No existe el candado"
     assert f[1] == "true", "El valor por omisión debe ser puesto"
-    assert (f[0] or f[1]) == "true", "El candado no está puesto"
     assert f[2] == "root", "Solo root debería poder quitarlo"
-    assert interprete.solo_suscripcion() is True
+    # Nace puesto; desde el 25-nov-2026 (DEC-016) está quitado a propósito. Lo que se exige es
+    # que el código refleje exactamente lo que dice la base, puesto o quitado.
+    assert (f[0] or f[1]) in ("true", "false")
+    assert interprete.solo_suscripcion() is ((f[0] or f[1]) != "false")
 
 
 @pytest.mark.parametrize("candado", ["true"], indirect=True)
@@ -98,15 +100,19 @@ def test_quitando_el_candado_a_proposito_si_se_puede_facturar(candado):
     assert fuente == "llave"
 
 
-def test_el_candado_solo_lo_puede_quitar_root():
+def test_el_candado_solo_lo_puede_tocar_root():
+    """Un operador no lo quita ni lo pone: el valor queda exactamente como estaba."""
     c, _ = entrar("pr_oper")
-    r = c.post("/configuracion",
-               data={"cfg:modelo.solo_suscripcion": "false", "guardar": "1"},
-               follow_redirects=False)
     with db() as cx:
-        v = cx.execute("SELECT COALESCE(valor,valor_default) FROM app.configuracion "
-                       "WHERE clave='modelo.solo_suscripcion'").fetchone()[0]
-    assert v == "true", "Un operador pudo quitar el candado de costo"
+        antes = cx.execute("SELECT COALESCE(valor,valor_default) FROM app.configuracion "
+                           "WHERE clave='modelo.solo_suscripcion'").fetchone()[0]
+    for intento in ("false", "true"):
+        c.post("/configuracion", data={"cfg:modelo.solo_suscripcion": intento, "guardar": "1"},
+               follow_redirects=False)
+        with db() as cx:
+            v = cx.execute("SELECT COALESCE(valor,valor_default) FROM app.configuracion "
+                           "WHERE clave='modelo.solo_suscripcion'").fetchone()[0]
+        assert v == antes, f"Un operador pudo poner el candado en «{intento}»"
 
 
 def test_si_hay_llave_configurada_es_a_proposito_y_quedo_en_la_auditoria():
