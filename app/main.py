@@ -3915,3 +3915,22 @@ async def publicar_reporte_del_rango(request: Request, u=Depends(requiere("repor
                      "sin_firmar": sin_firmar}, ip=ip_de(request))
     return RedirectResponse(f"/reportes/publicados?msg=Publicado «{titulo}». "
                             "Ya lo puede descargar quien tenga acceso.", 303)
+
+
+# ===================================================================== F16
+# VIDEO GUÍA, SIN SESIÓN
+#
+# Victor, 28-nov-2026: «lo puedes poner en el mismo subdominio en una carpeta,
+# para que sea consultado, no es necesario estar logueado». Es material de
+# consulta —un reproductor y el mp4—, no datos: por eso es la única ruta
+# pública además de /entrar y /salud. La carpeta es parámetro (video.carpeta);
+# si no existe, /video/ contesta 404 y la aplicación arranca igual.
+# =====================================================================
+def _carpeta_video():
+    try:
+        return config("video.carpeta", "/opt/avicola/publico/video") or "/opt/avicola/publico/video"
+    except Exception:
+        return "/opt/avicola/publico/video"
+
+
+app.mount("/video", StaticFiles(directory=_carpeta_video(), html=True, check_dir=False), name="video")
