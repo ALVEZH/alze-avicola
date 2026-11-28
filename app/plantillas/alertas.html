@@ -2,7 +2,7 @@
 <h1>Alertas</h1>
 <p class="sub">Salen por la misma instancia de WhatsApp que ya usas: <b>no cuestan nada</b>.
 Nacen apagadas y en modo simulación, porque encender una alerta es decidir a quién se le va a
-interrumpir el día.</p>
+interrumpir el día. Cada una tiene su hora, sus días, sus destinatarios y su texto, editables aquí.</p>
 
 <div class="rejilla">
 <div class="dato"><div class="t">Avisos (30 días)</div><div class="n">{{ resumen.total }}</div></div>
@@ -17,22 +17,34 @@ interrumpir el día.</p>
 <b>no se mandan a nadie</b>. Así puedes ver exactamente qué saldría antes de encenderlas de verdad.
 Se apaga en <a href="/configuracion">Configuración → Alertas</a>.</div>
 {% elif not destino %}
-<div class="aviso w">No hay destinatario configurado, así que nada se manda aunque haya alertas
-encendidas. Se pone en <a href="/configuracion">Configuración → Alertas</a>.</div>
+<div class="aviso w">No hay destinatario general configurado: sólo se manda lo que tenga destinatario propio.
+El general se pone en <a href="/configuracion">Configuración → Alertas</a>.</div>
 {% else %}
-<div class="aviso w"><b>Las alertas se están mandando de verdad</b> a <code>{{ destino }}</code>.</div>
+<div class="aviso w"><b>Las alertas se están mandando de verdad</b> a <code>{{ destino }}</code> (o al destinatario propio de cada una).</div>
 {% endif %}
 
 <p class="ayuda">No molestar de <b>{{ desde }}</b> a <b>{{ hasta }}</b>{% if silencio %} —
 <b>ahora mismo estamos en esa franja</b>, así que lo que se dispare se guarda pero no se manda{% endif %}.
-Una alerta a las 3 de la mañana no se atiende: molesta.</p>
+La tarea <a href="/tareas">Revisar alertas</a> {% if tarea and tarea.activa %}está encendida y{% else %}está <b>apagada</b>; cuando se encienda,{% endif %}
+pasa cada hora: cada alerta se evalúa a partir de su hora, los días que diga, y no se repite mientras la condición no cambie.</p>
+
+{% if previa %}
+<div class="tarjeta" id="previa" style="border-left:4px solid #a3174f">
+  <h3 style="margin-top:0">Así saldría «{{ previa.alerta.nombre }}» para el {{ previa.hoy.strftime('%d/%m/%Y') }}</h3>
+  <p class="ayuda">Vista previa: no se guardó ni se mandó nada. Destinatario(s): {% if previa.destinos %}<code>{{ previa.destinos|join(', ') }}</code>{% else %}<b>ninguno configurado</b>{% endif %}.</p>
+  {% for m in previa.mensajes %}<pre style="white-space:pre-wrap;font-size:13px;background:#f3f4f6;padding:10px;border-radius:6px">{{ m }}</pre>{% endfor %}
+  {% if not previa.mensajes %}<p class="ayuda">Con los datos de ese día esta alerta <b>no se dispara</b>: no hay nada que avisar.</p>{% endif %}
+</div>
+{% endif %}
 
 <h2>Qué se vigila</h2>
 {% for a in alertas %}
 <div class="tarjeta">
   <h3 style="margin-top:0">{{ a.nombre }}
-    {% if a.activa %}<span class="eti ok">encendida</span>
-    {% else %}<span class="eti gr">apagada</span>{% endif %}</h3>
+    {% if a.activa %}<span class="eti ok">encendida</span>{% else %}<span class="eti gr">apagada</span>{% endif %}
+    {% if a.tipo == 'resumen' %}<span class="eti gr">resumen</span>{% endif %}
+    {% if a.hora %}<span class="ayuda">· a partir de las {{ a.hora }}</span>{% endif %}
+    {% if a.dias and a.dias != 'L,M,X,J,V,S,D' %}<span class="ayuda">· {{ a.dias }}</span>{% endif %}</h3>
   <p class="ayuda">{{ a.descripcion }}</p>
   {% if puede_editar %}
   <form method="post" action="/alertas/{{ a.alerta_id }}">
@@ -43,12 +55,29 @@ Una alerta a las 3 de la mañana no se atiende: molesta.</p>
           <option value="true" {% if a.activa %}selected{% endif %}>Sí</option>
         </select></div>
       <div class="campo"><label>Umbral</label>
-        <input name="umbral" value="{{ a.umbral or '' }}"></div>
-      <div class="campo"><label>Destinatario propio (opcional)</label>
-        <input name="destino" value="{{ a.destino or '' }}" placeholder="usa el general"></div>
+        <input name="umbral" value="{{ a.umbral or '' }}" placeholder="según la alerta"></div>
+      <div class="campo"><label>A partir de las (HH:MM)</label>
+        <input name="hora" value="{{ a.hora or '' }}" placeholder="vacío = cada hora"></div>
+      <div class="campo"><label>Días</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% for l in letras %}<label style="font-weight:400"><input type="checkbox" name="dias" value="{{ l }}" {% if l in (a.dias or 'L,M,X,J,V,S,D') %}checked{% endif %}> {{ nombres_dia[l] }}</label>{% endfor %}
+        </div></div>
     </div>
+    <div class="campo"><label>Destinatarios (uno o varios, separados por coma; vacío = el general)</label>
+      <input name="destinos" value="{{ a.destinos or a.destino or '' }}" placeholder="5212221234567 o el jid del grupo"></div>
+    <div class="campo"><label>Texto del mensaje (vacío = el que trae la regla)</label>
+      <textarea name="plantilla" rows="4" style="width:100%;font-family:inherit">{{ a.plantilla or '' }}</textarea>
+      <div class="ayuda">Marcadores entre llaves que la regla rellena: <code>{fecha}</code>, <code>{detalle}</code>, <code>{secciones}</code>, <code>{n}</code>, <code>{usd}</code>… Un marcador que la regla no traiga se queda escrito tal cual. Al pie se agrega la firma de Configuración → Alertas.</div></div>
     <button class="sec">Guardar</button>
   </form>
+  <form method="post" action="/alertas/{{ a.alerta_id }}/redactar" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+    <label class="ayuda" style="margin:0">Redactar ahora con los datos del día</label>
+    <input type="date" name="fecha" class="ed" value="{{ ayer }}" style="width:150px">
+    <button class="sec mini">Ver cómo saldría</button>
+    <span class="ayuda">(no se manda; para el resumen, el día que pongas es «hoy» y se resume el anterior)</span>
+  </form>
+  {% else %}
+  <p class="ayuda">Umbral: <b>{{ a.umbral or '—' }}</b> · destinatarios: <code>{{ a.destinos or a.destino or 'el general' }}</code></p>
   {% endif %}
 </div>
 {% endfor %}
@@ -56,10 +85,10 @@ Una alerta a las 3 de la mañana no se atiende: molesta.</p>
 {% if puede_editar %}
 <h2>Probar ahora</h2>
 <div class="tarjeta"><form method="post" action="/alertas/revisar">
-  <button>Evaluar las alertas ahora</button>
+  <button>Evaluar las alertas encendidas ahora</button>
   <div class="ayuda" style="margin-top:8px">Respeta el modo simulación: si está encendido, redacta
-  el mensaje y lo guarda abajo sin mandarlo. La tarea <a href="/tareas">Revisar alertas</a> hace lo
-  mismo en su horario.</div>
+  el mensaje y lo guarda abajo sin mandarlo. Respeta también la hora y los días de cada alerta. La tarea
+  <a href="/tareas">Revisar alertas</a> hace lo mismo en su horario.</div>
 </form></div>
 {% endif %}
 
@@ -74,8 +103,7 @@ condición no cambie. Una alerta repetida se ignora, y una alerta ignorada no si
 <td>{% if e.simulada %}<span class="eti gr">simulada</span>
     {% elif e.entregada %}<span class="eti ok">entregada</span>
     {% else %}<span class="eti er">falló</span>{% endif %}</td>
-<td><details><summary class="ayuda">{{ e.mensaje.split('
-')[0][:70] }}</summary>
+<td><details><summary class="ayuda">{{ (e.mensaje.splitlines() or [''])[0][:70] }}</summary>
   <pre style="white-space:pre-wrap;font-size:12px;margin:6px 0 0">{{ e.mensaje }}</pre>
   {% if e.respuesta %}<div class="ayuda">{{ e.respuesta[:200] }}</div>{% endif %}</details></td>
 </tr>{% endfor %}

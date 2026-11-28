@@ -75,4 +75,24 @@ van a pasar al paso 2 solas.
 <p class="ayuda">Las fotos se cuentan por el día de la hoja; mientras una foto no se lee, por el día en que llegó.
 Cotejar y firmar son dos actos distintos: primero se compara cada hoja con su foto, y sólo al final, viendo el
 día completo, se firma.</p>
+
+<h2>Qué sección mandó hoja</h2>
+<p class="ayuda" style="margin-top:-8px">Hay hoja de <b>{{ cob_tot.con }} de {{ cob_tot.posibles }}</b> sección-días hasta hoy.
+Un día sin hoja no es un día sin producción: es una foto que no llegó o no se pudo leer, y es lo primero que hace
+que el reporte no cuadre con el Excel de Control de Producción.</p>
+<div class="tabla"><table><thead><tr><th>Sección</th>
+{% for d in dias %}<th class="n">{{ d.nombre[:3]|capitalize }} {{ d.fecha.strftime('%d') }}</th>{% endfor %}
+<th class="n">Con hoja</th><th class="n">Sin hoja</th></tr></thead><tbody>
+{% for c in cobertura %}<tr>
+<td><b>{{ c.nombre }}</b> <span class="ayuda">{{ c.unidad_id }}</span></td>
+{% for m in c.marcas %}<td class="n">{% if m.futuro %}<span class="ayuda">·</span>{% elif m.con %}<span class="eti ok">&#10003;</span>{% else %}<span class="eti er">falta</span>{% endif %}</td>{% endfor %}
+<td class="n">{{ c.con }}</td>
+<td class="n">{% if c.sin %}<span class="eti er">{{ c.sin }}</span>{% else %}0{% endif %}</td>
+</tr>{% endfor %}
+{% if not cobertura %}<tr><td colspan="{{ dias|length + 3 }}" class="ayuda">No hay secciones de producción activas en el censo.</td></tr>{% endif %}
+</tbody></table></div>
+
+<p class="ayuda"><b>Lectura por la API esta semana:</b> {{ gasto.hojas }} hoja(s), {{ '%.2f'|format(gasto.usd) }} USD
+{% if gasto.dias_arriba %} · <span class="eti wa">{{ gasto.dias_arriba }} día(s) arriba del aviso de {{ gasto.aviso }} USD</span>{% endif %}.
+El aviso se ajusta en <a href="/configuracion">Configuración → Captura</a>.</p>
 {% endblock %}
