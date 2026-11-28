@@ -278,7 +278,8 @@ def test_guardar_una_alerta_con_hora_dias_y_destinatarios():
                               "WHERE alerta_id='hojas_sin_cotejar'").fetchone()
         assert fila == (False, "4", "09:15", "L,X", "111, 222", "Hay {n} hojas")
         r = c.post("/alertas/hojas_sin_cotejar", data={"activa": "false", "hora": "25:00"})
-        assert r.status_code == 303 and "no es v" in r.headers["location"]
+        from urllib.parse import unquote
+        assert r.status_code == 303 and "no es válida" in unquote(r.headers["location"])
     finally:
         with db() as cx:
             cx.execute("UPDATE app.alerta SET activa=%s, umbral=%s, hora=%s, dias=%s, destinos=%s, "
