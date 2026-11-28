@@ -2072,10 +2072,46 @@ def ver_calidad(request: Request, u=Depends(requiere("reportes.ver"))):
     peores = sorted([f for f in filas if f["calidad"] in ("mala", "regular")],
                     key=lambda f: (-(f["discrepancias"] or 0), f["recibida_en"]))[:40]
     sin_medir = sum(1 for f in filas if f["nitidez"] is None)
+
+    # ---- lo que se ha corregido: la evidencia para quien edita las pistas ----
+    # Lo que más corrige Control de Producción (o el careo contra su Excel) es
+    # exactamente lo que hay que enseñarle al lector en lectura.pistas. Sin
+    # esta tabla, esa decisión se toma de memoria.
+    corregido = todos("""
+        SELECT c.campo, coalesce(r.unidad_id, '(sin hoja)') unidad_id, c.origen, count(*) n
+        FROM alze.correccion c
+        LEFT JOIN alze.reporte r ON r.reporte_id = split_part(c.llave, '|', 1)
+        WHERE c.tabla = 'alze.raw_produccion'
+          AND c.corregido_en >= now() - make_interval(days => %s)
+          AND (%s::text IS NULL OR r.unidad_id = %s::text)
+        GROUP BY 1, 2, 3""", (dias, ambito(u), ambito(u)))
+    por_campo, por_seccion, por_origen = {}, {}, {}
+    for c in corregido:
+        por_campo[c["campo"]] = por_campo.get(c["campo"], 0) + c["n"]
+        por_seccion[c["unidad_id"]] = por_seccion.get(c["unidad_id"], 0) + c["n"]
+        por_origen[c["origen"]] = por_origen.get(c["origen"], 0) + c["n"]
+    ejemplos_corr = todos("""
+        SELECT split_part(c.llave, '|', 1) reporte_id, split_part(c.llave, '|', 2) fila, c.campo,
+               c.valor_anterior, c.valor_nuevo, c.origen, c.corregido_por, c.corregido_en
+        FROM alze.correccion c
+        LEFT JOIN alze.reporte r ON r.reporte_id = split_part(c.llave, '|', 1)
+        WHERE c.tabla = 'alze.raw_produccion'
+          AND (%s::text IS NULL OR r.unidad_id = %s::text)
+        ORDER BY c.corregido_en DESC LIMIT 15""", (ambito(u), ambito(u)))
+    corregido_total = sum(por_campo.values())
     return plantillas.TemplateResponse(request, "calidad.html", ctx(
         request, u, filas=filas[:200], peores=peores, umbrales=umbrales, dias=dias,
         por_unidad=agrupar("unidad_id"), por_encargado=agrupar("encargado"),
         sin_medir=sin_medir,
+        corregido_total=corregido_total, corregido_total_txt=f"{corregido_total:,}",
+        corr_por_campo=sorted(por_campo.items(), key=lambda x: -x[1]),
+        corr_por_seccion=sorted(por_seccion.items()),
+        corr_por_origen=sorted(por_origen.items(), key=lambda x: -x[1]),
+        ejemplos_corr=ejemplos_corr,
+        nombres_campo={"total_cajas": "TOTAL · cajas", "total_restos": "TOTAL · restos"},
+        nombres_origen={"control_produccion": "Control de Producción, en pantalla",
+                        "excel_control_produccion": "careo contra el Excel de Control de Producción",
+                        "claude": "el lector", "campo": "campo"},
         puede_marcar="reportes.corregir" in u["permisos"],
         resumen={
             "total": len(filas),
@@ -3156,12 +3192,18 @@ async def probar_bitacora(request: Request, u=Depends(requiere("config.editar_ro
 # decidir a quien se le va a interrumpir el dia.
 # =====================================================================
 @app.get("/alertas", response_class=HTMLResponse)
-def ver_alertas(request: Request, u=Depends(requiere("alertas.ver"))):
+def ver_alertas(request: Request, vista: str = None, fecha: str = None,
+                u=Depends(requiere("alertas.ver"))):
     import alertas as _al
     with cx() as c:
         silencio = _al.en_silencio(c)
+    # «Redactar ahora»: lo que mandaría una alerta para ese día, sin guardar
+    # ni mandar nada. Es la forma de ver una alerta antes de encenderla.
+    previa = _al.vista_previa(vista, _fecha_o_none(fecha)) if vista else None
     return plantillas.TemplateResponse(request, "alertas.html", ctx(
-        request, u,
+        request, u, previa=previa, ayer=_hoy_local() - _td(days=1), letras=list(_al.LETRAS_DIA),
+        nombres_dia={"L": "lun", "M": "mar", "X": "mié", "J": "jue", "V": "vie", "S": "sáb", "D": "dom"},
+        pie=config("alertas.pie", ""),
         alertas=todos("SELECT * FROM app.alerta ORDER BY orden"),
         enviadas=todos("""SELECT e.*, a.nombre FROM app.alerta_enviada e
                           JOIN app.alerta a ON a.alerta_id = e.alerta_id
@@ -3189,14 +3231,41 @@ async def guardar_alerta(alerta_id: str, request: Request,
         raise HTTPException(404, detail="Esa alerta no existe.")
     activa = d.get("activa") == "true"
     umbral = (d.get("umbral") or "").strip() or None
-    destino = (d.get("destino") or "").strip() or None
-    ejecutar("UPDATE app.alerta SET activa=%s, umbral=%s, destino=%s WHERE alerta_id=%s",
-             (activa, umbral, destino, alerta_id))
+    destino = (d.get("destinos") or d.get("destino") or "").strip() or None
+    hora = (d.get("hora") or "").strip() or None
+    if hora:
+        try:
+            h, m = (int(x) for x in hora.split(":")[:2])
+            if not (0 <= h < 24 and 0 <= m < 60):
+                raise ValueError(hora)
+            hora = f"{h:02d}:{m:02d}"
+        except ValueError:
+            return RedirectResponse(f"/alertas?msg=La hora «{hora}» no es válida: usa HH:MM.", 303)
+    import alertas as _al
+    dias = [x for x in d.getlist("dias") if x in _al.LETRAS_DIA]
+    dias_txt = ",".join(x for x in _al.LETRAS_DIA if x in dias) if dias else "L,M,X,J,V,S,D"
+    plantilla = (d.get("plantilla") or "").strip() or None
+    ejecutar("""UPDATE app.alerta SET activa=%s, umbral=%s, destino=%s, destinos=%s, hora=%s,
+                dias=%s, plantilla=%s WHERE alerta_id=%s""",
+             (activa, umbral, destino, destino, hora, dias_txt, plantilla, alerta_id))
     auditar(u, "alerta_editar", "alerta", alerta_id,
-            antes={"activa": a["activa"], "umbral": a["umbral"]},
-            despues={"activa": activa, "umbral": umbral}, ip=ip_de(request))
+            antes={"activa": a["activa"], "umbral": a["umbral"], "hora": a.get("hora"),
+                   "dias": a.get("dias"), "destinos": a.get("destinos")},
+            despues={"activa": activa, "umbral": umbral, "hora": hora, "dias": dias_txt,
+                     "destinos": destino, "plantilla": bool(plantilla)}, ip=ip_de(request))
     return RedirectResponse(f"/alertas?msg=«{a['nombre']}» "
                             f"{'encendida' if activa else 'apagada'}.", 303)
+
+
+@app.post("/alertas/{alerta_id}/redactar")
+async def redactar_alerta(alerta_id: str, request: Request, u=Depends(requiere("alertas.editar"))):
+    """Vista previa: redacta lo que mandaría la alerta para un día, sin guardar ni mandar."""
+    d = await request.form()
+    a = uno("SELECT alerta_id FROM app.alerta WHERE alerta_id=%s", (alerta_id,))
+    if not a:
+        raise HTTPException(404, detail="Esa alerta no existe.")
+    fecha = _fecha_o_none((d.get("fecha") or "").strip())
+    return RedirectResponse(f"/alertas?vista={alerta_id}&fecha={fecha or ''}#previa", 303)
 
 
 @app.post("/alertas/revisar")
@@ -3641,8 +3710,40 @@ def ver_semana(request: Request, semana: str = None, u=Depends(requiere("reporte
                                 (SELECT count(*) FROM app.alerta_enviada
                                   WHERE NOT simulada AND momento::date BETWEEN %s AND %s) enviadas""",
                       (r["desde"], r["hasta"]))
+    # Cobertura: qué sección mandó hoja cada día. Es la causa número uno de
+    # diferencia contra el Excel de Control de Producción (26-nov-2026: 115 de
+    # 379 sección-días sin hoja) y no se veía en ninguna pantalla.
+    secciones = todos("""SELECT unidad_id, nombre FROM alze.dim_unidad
+                         WHERE activa AND tipo = 'produccion'
+                           AND (%s::text IS NULL OR unidad_id = %s::text)
+                         ORDER BY length(unidad_id), unidad_id""", (ambito(u), ambito(u)))
+    con_hoja = {(x["unidad_id"], x["fecha"]) for x in todos(
+        """SELECT DISTINCT unidad_id, fecha FROM alze.reporte
+           WHERE fecha BETWEEN %s AND %s AND estado <> 'rechazado'""", (r["desde"], r["hasta"]))}
+    cobertura = []
+    for s in secciones:
+        marcas = [{"con": (s["unidad_id"], d["fecha"]) in con_hoja, "futuro": d["futuro"]} for d in dias]
+        pasados = [m["con"] for m in marcas if not m["futuro"]]
+        cobertura.append({"unidad_id": s["unidad_id"], "nombre": s["nombre"], "marcas": marcas,
+                          "con": sum(pasados), "sin": len(pasados) - sum(pasados)})
+    cob_tot = {"con": sum(c["con"] for c in cobertura),
+               "posibles": sum(c["con"] + c["sin"] for c in cobertura)}
+    # Gasto de lectura de la semana: la API se factura por hoja. El aviso
+    # diario (captura.costo_aviso_usd) marca los días que se pasaron.
+    aviso_usd = _num("captura.costo_aviso_usd", "5")
+    gasto = todos("""SELECT (corrida_en AT TIME ZONE %s)::date f, sum(costo_usd) usd, count(*) n
+                     FROM alze.interpretacion
+                     WHERE (corrida_en AT TIME ZONE %s)::date BETWEEN %s AND %s AND costo_usd > 0
+                     GROUP BY 1""",
+                  (config("sistema.zona_horaria", "America/Mexico_City"),
+                   config("sistema.zona_horaria", "America/Mexico_City"), r["desde"], r["hasta"]))
+    gasto_sem = {"usd": round(sum(float(g["usd"]) for g in gasto), 2),
+                 "hojas": sum(g["n"] for g in gasto),
+                 "dias_arriba": sum(1 for g in gasto if float(g["usd"]) > aviso_usd),
+                 "aviso": aviso_usd}
     return plantillas.TemplateResponse(request, "semana.html", ctx(
         request, u, rango=r, dias=dias, tot=tot, alertas=alertas,
+        cobertura=cobertura, cob_tot=cob_tot, gasto=gasto_sem,
         lectura_activa=bool(tarea and tarea["activa"]),
         puede_leer="sistema.ejecutar" in u["permisos"]))
 
@@ -3684,8 +3785,9 @@ def reporte_del_rango(request: Request, semana: str = None, desde: str = None, h
             con_dato.add((uid, k))
         s = seccion.setdefault(uid, {"piezas": 0, "piezas_pct": 0, "aves_dia": 0, "mort": 0,
                                      "alim": 0, "dias": set(), "n": 0, "firmados": 0,
-                                     "ultimo": None, "aves_cierre": 0})
+                                     "ultimo": None, "aves_cierre": 0, "aves_todas": 0})
         s["n"] += 1
+        s["aves_todas"] += f["ex_final"] or 0
         s["firmados"] += 1 if f["firmado"] else 0
         s["dias"].add(f["fecha"])
         if f["piezas_total"] is not None:
@@ -3720,6 +3822,42 @@ def reporte_del_rango(request: Request, semana: str = None, desde: str = None, h
         totales.append(sum(vivos) if vivos else None)
     gran = sum(t for t in totales if t is not None) if any(t is not None for t in totales) else None
 
+    # ---- lo que importa de cada sección, con sus umbrales en Configuración ----
+    # Postura: contra el estándar si hay uno cargado; si no, contra la propia
+    # sección en las N semanas anteriores (inventar un estándar es peor que no
+    # tenerlo). Mortalidad: % diario por ave, contra el mismo umbral del día.
+    semanas_ref = config_int("tablero.semanas_referencia", 4)
+    banda = _num("tablero.banda_amarilla_pct", "5")
+    alerta_mor = _num("tablero.alerta_mortalidad_pct", "0.15")
+    ref = {}
+    if semanas_ref > 0:
+        for f in _universo(r["desde"] - _td(days=7 * semanas_ref), r["desde"] - _td(days=1),
+                           False, ambito(u)):
+            if f["piezas_total"] is not None and f["ex_final"]:
+                x = ref.setdefault(f["unidad_id"], [0, 0])
+                x[0] += f["piezas_total"]
+                x[1] += f["ex_final"]
+    estandar = {}
+    for f in universo:
+        if f["estandar_pct_postura"] is not None and f["ex_final"]:
+            x = estandar.setdefault(f["unidad_id"], [0.0, 0])
+            x[0] += float(f["estandar_pct_postura"]) * f["ex_final"]
+            x[1] += f["ex_final"]
+    dias_pasados = max(0, min(r["dias"], (r["hoy"] - r["desde"]).days + 1))
+    for x in renglones:
+        s = seccion[x["unidad_id"]]
+        e, rr = estandar.get(x["unidad_id"]), ref.get(x["unidad_id"])
+        if e and e[1]:
+            x["referencia"], x["ref_tipo"] = round(e[0] / e[1], 2), "estándar"
+        elif rr and rr[1]:
+            x["referencia"], x["ref_tipo"] = round(rr[0] / rr[1] * 100, 2), f"{semanas_ref} sem. antes"
+        else:
+            x["referencia"], x["ref_tipo"] = None, None
+        x["semaforo"] = _semaforo(x["pct"], x["referencia"], banda)
+        x["pct_mort"] = (round(s["mort"] / s["aves_todas"] * 100, 3) if s["aves_todas"] else None)
+        x["mort_alta"] = x["pct_mort"] is not None and x["pct_mort"] > alerta_mor
+        x["dias_sin_hoja"] = max(0, dias_pasados - x["dias_con_hoja"])
+
     # cobertura: cuántos días-sección tienen hoja, contra los que podría haber
     produccion = todos("""SELECT unidad_id FROM alze.dim_unidad WHERE activa AND tipo='produccion'
                           AND (%s::text IS NULL OR unidad_id = %s::text)""", (ambito(u), ambito(u)))
@@ -3737,6 +3875,7 @@ def reporte_del_rango(request: Request, semana: str = None, desde: str = None, h
     return plantillas.TemplateResponse(request, "reporte_semana.html", ctx(
         request, u, rango=r, titulos=titulos, renglones=renglones, totales=totales, gran=gran,
         por_semanas=por_semanas, reportes=reportes, posibles=posibles, con_hoja=con_hoja,
+        banda=banda, alerta_mor=alerta_mor, semanas_ref=semanas_ref, dias_pasados=dias_pasados,
         sin_firmar=sum(1 for f in universo if not f["firmado"]), universo=len(universo),
         excel_url=f"/tablero/pivote.xlsx?fila=unidad_id&columna={col}&medida=piezas_total&{q}",
         dinamica_url=f"/tablero/pivote?fila=unidad_id&columna={col}&medida=piezas_total&{q}",

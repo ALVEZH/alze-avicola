@@ -53,22 +53,28 @@ Un día sin hoja no es un día sin producción: es una foto que no llegó o no s
 <p class="ayuda">Una celda vacía quiere decir que ese día no hay hoja leída para esa sección, no que valga cero.</p>
 
 <h2>Resumen por sección</h2>
-<div class="tabla"><table><thead><tr><th>Sección</th><th class="n">Días con hoja</th><th class="n">Piezas</th>
-<th class="n">% de postura</th><th class="n">Mortalidad</th><th class="n">Aves al cierre</th>
+<div class="tabla"><table><thead><tr><th>Sección</th><th class="n">Días con hoja</th><th class="n">Sin hoja</th><th class="n">Piezas</th>
+<th class="n">% de postura</th><th class="n">Referencia</th><th class="n">Mortalidad</th><th class="n">% diario</th><th class="n">Aves al cierre</th>
 <th class="n">Alimento (kg)</th><th class="n">Firmados</th></tr></thead><tbody>
 {% for r in renglones %}<tr>
 <td><b>{{ r.nombre }}</b></td>
 <td class="n">{{ r.dias_con_hoja }}</td>
+<td class="n">{% if r.dias_sin_hoja %}<span class="eti er">{{ r.dias_sin_hoja }}</span>{% else %}0{% endif %}</td>
 <td class="n">{% if r.total is not none %}{{ '{:,}'.format(r.total) }}{% else %}—{% endif %}</td>
-<td class="n">{% if r.pct is not none %}{{ r.pct }}%{% else %}—{% endif %}</td>
+<td class="n">{% if r.pct is not none %}{% if r.semaforo == 'verde' %}<span class="eti ok">{{ r.pct }}%</span>{% elif r.semaforo == 'amarillo' %}<span class="eti wa">{{ r.pct }}%</span>{% elif r.semaforo == 'rojo' %}<span class="eti er">{{ r.pct }}%</span>{% else %}{{ r.pct }}%{% endif %}{% else %}—{% endif %}</td>
+<td class="n ayuda">{% if r.referencia is not none %}{{ r.referencia }}% <span style="white-space:nowrap">({{ r.ref_tipo }})</span>{% else %}sin referencia{% endif %}</td>
 <td class="n">{{ '{:,}'.format(r.mortalidad) }}</td>
+<td class="n">{% if r.pct_mort is not none %}{% if r.mort_alta %}<span class="eti er">{{ r.pct_mort }}%</span>{% else %}{{ r.pct_mort }}%{% endif %}{% else %}—{% endif %}</td>
 <td class="n">{{ '{:,}'.format(r.aves_cierre) }}</td>
 <td class="n">{{ '{:,}'.format(r.alimento) }}</td>
 <td class="n">{% if r.firmados == r.n %}<span class="eti ok">{{ r.firmados }} de {{ r.n }}</span>{% else %}{{ r.firmados }} de {{ r.n }}{% endif %}</td>
 </tr>{% endfor %}
 </tbody></table></div>
-<p class="ayuda">% de postura = piezas ÷ aves × 100, sólo con los días que traen las dos cosas. Aves al cierre: la
-existencia final del último día con hoja.</p>
+<p class="ayuda">% de postura = piezas ÷ aves × 100, sólo con los días que traen las dos cosas. <b>Referencia:</b> el estándar
+de la raza si está cargado; si no, la misma sección en las {{ semanas_ref }} semanas anteriores. Verde cumple, amarillo
+hasta {{ banda }} puntos abajo, rojo más abajo. <b>% diario</b> de mortalidad = muertas ÷ aves por día; se marca arriba de
+{{ alerta_mor }}%. <b>Sin hoja</b>: días ya transcurridos del rango sin hoja leída de esa sección. Aves al cierre: la
+existencia final del último día con hoja. Umbrales en <a href="/configuracion">Configuración → Tablero</a>.</p>
 
 <details><summary>De dónde salió: {{ reportes|length }} hoja(s) leídas en el rango</summary>
 <div class="tabla"><table><thead><tr><th>Hoja</th><th>Sección</th><th>Fecha</th><th class="n">Dudas</th><th>Estado</th><th></th></tr></thead><tbody>

@@ -84,6 +84,35 @@ se usa quien mandó la foto por WhatsApp.</p>
 {% if not peores %}<tr><td colspan="9" class="ayuda">Ninguna foto dio problema en este periodo.</td></tr>{% endif %}
 </tbody></table></div>
 
+<h2>Lo que se ha corregido</h2>
+<p class="ayuda" style="margin-top:-8px">Celdas que alguien cambió después de la lectura en los últimos
+{{ dias }} días: <b>{{ corregido_total_txt }}</b>. Lo que más se corrige es lo que hay que enseñarle al lector
+en <a href="/configuracion">Configuración → Interpretación → Pistas</a>. Cada corrección guarda el valor
+anterior: nada se sobrescribe.</p>
+<div class="fila2">
+<div class="tabla"><table><thead><tr><th>Columna</th><th class="n">Celdas</th></tr></thead><tbody>
+{% for campo, n in corr_por_campo %}<tr><td>{{ nombres_campo.get(campo, campo) }}</td><td class="n">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}
+{% if not corr_por_campo %}<tr><td colspan="2" class="ayuda">Nada corregido en este periodo.</td></tr>{% endif %}
+</tbody></table></div>
+<div class="tabla"><table><thead><tr><th>Sección</th><th class="n">Celdas</th></tr></thead><tbody>
+{% for s, n in corr_por_seccion %}<tr><td><code>{{ s }}</code></td><td class="n">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}
+{% if not corr_por_seccion %}<tr><td colspan="2" class="ayuda">—</td></tr>{% endif %}
+</tbody></table></div>
+</div>
+<p class="ayuda">Quién corrigió: {% for o, n in corr_por_origen %}{{ nombres_origen.get(o, o) }} <b>{{ '{:,}'.format(n) }}</b>{% if not loop.last %} · {% endif %}{% endfor %}{% if not corr_por_origen %}—{% endif %}</p>
+<details><summary class="ayuda">Las últimas {{ ejemplos_corr|length }} correcciones (lo que leyó → lo que quedó)</summary>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Hoja</th><th class="n">Renglón</th><th>Columna</th>
+<th class="n">Leído</th><th class="n">Corregido</th><th>Por</th></tr></thead><tbody>
+{% for e in ejemplos_corr %}<tr>
+<td class="ayuda">{{ e.corregido_en.strftime('%d/%m %H:%M') }}</td>
+<td><a href="/validacion/{{ e.reporte_id }}"><code>{{ e.reporte_id }}</code></a></td>
+<td class="n">{{ e.fila }}</td><td>{{ nombres_campo.get(e.campo, e.campo) }}</td>
+<td class="n">{{ e.valor_anterior if e.valor_anterior is not none else '—' }}</td>
+<td class="n"><b>{{ e.valor_nuevo if e.valor_nuevo is not none else '—' }}</b></td>
+<td class="ayuda">{{ nombres_origen.get(e.origen, e.origen) }}</td>
+</tr>{% endfor %}
+</tbody></table></div></details>
+
 <h2>Qué hacer con esto</h2>
 <div class="tarjeta"><p class="ayuda" style="margin:0">
 Una foto <b>regular</b> normalmente sí se puede leer, pero cuesta más y se equivoca más seguido.
