@@ -3933,4 +3933,11 @@ def _carpeta_video():
         return "/opt/avicola/publico/video"
 
 
-app.mount("/video", StaticFiles(directory=_carpeta_video(), html=True, check_dir=False), name="video")
+if os.path.isdir(_carpeta_video()):
+    app.mount("/video", StaticFiles(directory=_carpeta_video(), html=True), name="video")
+else:
+    # Sin carpeta no hay 500: se dice qué falta. Falla abierto, porque no protege nada.
+    @app.get("/video/{resto:path}")
+    def video_no_publicado(resto: str = ""):
+        raise HTTPException(404, detail="El video guía todavía no está publicado en esta carpeta "
+                                        f"({_carpeta_video()}). Sistemas lo copia ahí y reinicia la aplicación.")
