@@ -37,11 +37,14 @@ HOJA_CAPTURA = "/opt/avicola/app/estaticos/captura.css"
 PANTALLAS = [
     ("semana", "/semana", "Semana",
      "El inicio: la semana en curso, de lunes a domingo, con los cuatro pasos del proceso y un "
-     "renglón por día. Cada número lleva a su pantalla."),
+     "renglón por día. Cada número lleva a su pantalla. Abajo, qué sección mandó hoja cada día "
+     "(la causa número uno de diferencia contra el Excel) y el gasto de lectura de la semana."),
     ("imagenes", "/imagenes", "Fotos que llegaron",
      "Toda foto que entra, venga del grupo o cargada a mano. El original nunca se modifica."),
     ("calidad", "/calidad", "Calidad de las fotos",
-     "Quién manda fotos que no se pueden leer. Es la evidencia para P-25."),
+     "Quién manda fotos que no se pueden leer. Es la evidencia para P-25. Y «Lo que se ha "
+     "corregido»: cuántas celdas se corrigieron después de la lectura, por columna y por sección, "
+     "con los últimos ejemplos; lo que más se corrige es lo que hay que escribir en las pistas del lector."),
     ("interpretacion", "/interpretacion", "Lectura de las hojas",
      "La tarea que lee las fotos: con qué credencial corre, cuánto lleva consumido y el "
      "botón para leer las pendientes ahora."),
@@ -54,7 +57,9 @@ PANTALLAS = [
      "o sin firmar, agrupadas por día, con Cotejar y Cerrar el día."),
     ("reporte", "/reporte", "Reporte de la semana",
      "Piezas por sección y por día del rango, con las mismas cifras de la tabla dinámica. "
-     "Se descarga, se abre en la dinámica y se publica desde aquí."),
+     "Se descarga, se abre en la dinámica y se publica desde aquí. El resumen por sección trae el "
+     "% de postura con semáforo (contra el estándar o contra la misma sección 4 semanas antes), el "
+     "% diario de mortalidad y los días sin hoja; los umbrales están en Configuración → Tablero."),
     ("pivote", "/tablero/pivote", "Tabla dinámica",
      "Cruces sobre el universo de datos, y la descarga que trae la tabla y los datos crudos."),
     ("exportar", "/exportar", "Exportar a Excel",
@@ -67,7 +72,9 @@ PANTALLAS = [
     ("configuracion", "/configuracion", "Configuración",
      "Todos los parámetros. Los secretos salen enmascarados."),
     ("alertas", "/alertas", "Alertas",
-     "Qué se vigila y a quién se avisa. Nacen apagadas y en modo simulación."),
+     "Qué se vigila y a quién se avisa, por WhatsApp. Cada alerta con su hora, sus días, su umbral, "
+     "sus destinatarios y su texto, editables aquí, y «Ver cómo saldría» para redactarla con los datos "
+     "de un día sin mandarla. Nacen apagadas y en modo simulación."),
     ("bitacora", "/bitacora", "Bitácora",
      "Lo que falló, sin tener que entrar por SSH."),
     ("manual", "/manual", "Manual",

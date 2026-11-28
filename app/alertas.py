@@ -181,9 +181,12 @@ def _n(v):
 def _resumen_diario(cx, alerta, hoy):
     """Por sección, el día anterior: piezas, % de postura, mortalidad; y quién no mandó hoja."""
     dia = hoy - timedelta(days=1)
+    # El % de postura sólo con las casetas que traen piezas Y aves (como el
+    # Reporte): sumar piezas de todas y aves de algunas da más de 100 %.
     filas = cx.execute("""
-        SELECT unidad_id, unidad, sum(piezas_total) piezas, sum(ex_final) aves, sum(mortalidad) muertas,
-               count(*) FILTER (WHERE piezas_total IS NOT NULL) con_piezas
+        SELECT unidad_id, unidad, sum(piezas_total) piezas, sum(mortalidad) muertas,
+               sum(piezas_total) FILTER (WHERE ex_final > 0 AND piezas_total IS NOT NULL) piezas_con_aves,
+               sum(ex_final) FILTER (WHERE ex_final > 0 AND piezas_total IS NOT NULL) aves
         FROM alze.v_universo WHERE fecha = %s GROUP BY unidad_id, unidad
         ORDER BY length(unidad_id), unidad_id""", (dia,)).fetchall()
     secciones = _secciones(cx)
@@ -191,18 +194,19 @@ def _resumen_diario(cx, alerta, hoy):
     sin = [s["unidad_id"] for s in secciones if s["unidad_id"] not in con]
     if not filas and not secciones:
         return []
-    lineas, tot_p, tot_a, tot_m = [], 0, 0, 0
+    lineas, tot_p, tot_pa, tot_a, tot_m = [], 0, 0, 0, 0
     for f in filas:
-        pct = (round(float(f["piezas"]) / float(f["aves"]) * 100, 1)
-               if f["piezas"] is not None and f["aves"] else None)
+        pct = (round(float(f["piezas_con_aves"]) / float(f["aves"]) * 100, 1)
+               if f["piezas_con_aves"] is not None and f["aves"] else None)
         lineas.append(f"· *{f['unidad_id']}* {f['unidad'] or ''}: {_n(f['piezas'])} piezas"
                       f"{f' · {pct}%' if pct is not None else ''} · {_n(f['muertas'])} muertas")
         tot_p += f["piezas"] or 0
+        tot_pa += f["piezas_con_aves"] or 0
         tot_a += f["aves"] or 0
         tot_m += f["muertas"] or 0
     detalle = "\n".join(lineas) if lineas else "Ninguna sección mandó hoja."
     if lineas:
-        pct_t = round(tot_p / tot_a * 100, 1) if tot_a else None
+        pct_t = round(float(tot_pa) / float(tot_a) * 100, 1) if tot_a else None
         detalle += (f"\n\n*Total:* {_n(tot_p)} piezas{f' · {pct_t}%' if pct_t is not None else ''}"
                     f" · {_n(tot_m)} muertas")
     sin_hoja = (f"Sin hoja: *{', '.join(sin)}* ({len(sin)} de {len(secciones)})." if sin

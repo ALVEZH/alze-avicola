@@ -12,6 +12,7 @@ Todo lo que se puede cambiar sin tocar código. Los secretos no se muestran comp
 | `alertas.solo_simular` | true | operador | Encendido, las alertas se evaluan y se redactan pero NO se envian. Sirve para ver que saldria antes de molestar a nadie. Nace encendido |
 | `alertas.silencio_desde` | 21:00 | operador | Hora a partir de la cual no se manda nada. Una alerta a las 3 de la manana no se atiende: molesta |
 | `alertas.silencio_hasta` | 06:00 | operador | Hora a partir de la cual se puede volver a mandar |
+| `alertas.pie` | — Plataforma Avícola ALZE · aviso automático | operador | Texto que cierra todo mensaje de alerta. Vacío = sin firma (F15) |
 
 ## Calidad de foto
 
@@ -47,6 +48,7 @@ Todo lo que se puede cambiar sin tocar código. Los secretos no se muestran comp
 | `tablero.banda_amarilla_pct` | 5 | operador | Cuántos puntos por debajo del estándar todavía se consideran amarillo en vez de rojo. Es una convención de ALZE, no una regla de la genética: si se pone en 0, el semáforo queda binario (cumple o no cumple) |
 | `tablero.dias_envase` | 7 | operador | Con cuántos días de consumo reciente se estima cuánto dura la existencia de envases |
 | `tablero.alerta_mortalidad_pct` | 0.15 | operador | Por encima de esto la parvada se marca en el tablero. No detiene nada: avisa |
+| `tablero.semanas_referencia` | 4 | operador | Cuando no hay estándar de raza cargado, el % de postura de cada sección en el Reporte se compara contra la misma sección en estas semanas anteriores. 0 apaga la comparación (F15) |
 | `semaforo.margen_amarillo` | 5 | operador | Puntos por debajo del estandar antes de marcar rojo |
 | `semaforo.tolerancia_valor_unico` | 2 | operador | Bovans publica un valor por semana, no un rango. Puntos de tolerancia |
 | `alerta.mortalidad_diaria_pct` | 0.15 | operador | Porcentaje diario que dispara aviso |
@@ -67,7 +69,7 @@ Todo lo que se puede cambiar sin tocar código. Los secretos no se muestran comp
 | `modelo.precio_entrada_usd_m` | 4 | root | USD por millón de fichas de entrada. Con él se calcula el costo de cada hoja leída por la API (F14) |
 | `modelo.precio_salida_usd_m` | 20 | root | USD por millón de fichas de salida (F14) |
 | `captura.aves_desvio_pct` | 25 | operador | Las aves de cada caseta se carean con la última existencia de su parvada; si la mayoría se aleja más de este %, la hoja no es de esa sección y se aparta. 0 apaga la revisión (F14: la hoja «S01» del 21-nov-2026 era de S04) |
-| `lectura.pistas` | (texto) | operador | Lo que se agrega a las instrucciones del lector: los errores que Control de Producción ve repetirse al carear contra su Excel (F12) |
+| `lectura.pistas` | (texto) | operador | Lo que se agrega a las instrucciones del lector: los errores que Control de Producción ve repetirse al carear contra su Excel (F12; ampliado el 28-nov con los dígitos que se confunden en RESTOS). La evidencia para editarlo está en Calidad de foto → «Lo que se ha corregido» |
 
 ## Reglas de negocio
 
