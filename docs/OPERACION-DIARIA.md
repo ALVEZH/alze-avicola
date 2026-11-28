@@ -58,6 +58,33 @@ provisionales.
 - **Tareas**: revisa que la bitácora no tenga corridas en rojo.
 - **Bitácora**: si hay errores acumulados, avisa.
 
+## Las alertas por WhatsApp (desde el 28-nov-2026)
+
+Viven en **Administración → Alertas**. Cada una tiene su hora («a partir de las»), sus días, sus
+destinatarios (uno o varios, separados por coma; vacío = el general de Configuración), su umbral y
+su texto con marcadores. Nacen **apagadas y en modo simulación**.
+
+1. **Ver cómo saldría** antes de encenderla: en la tarjeta de la alerta, pon una fecha y pulsa
+   «Ver cómo saldría». Redacta el mensaje con los datos de ese día; no guarda ni manda nada.
+2. **Encenderla**: ¿Encendida? = Sí, Guardar. Mientras *Configuración → Alertas → Sólo simular*
+   esté encendido, lo que se dispare se guarda abajo («simulada») y **no se manda a nadie**.
+3. **Mandar de verdad**: apagar *Sólo simular*, poner el destinatario general o el propio de cada
+   alerta, y encender la tarea **Revisar alertas** en Tareas programadas (pasa cada hora; cada alerta
+   se evalúa a partir de su hora, los días que diga, y no se repite mientras la condición no cambie).
+4. **Horario de no molestar**: Configuración → Alertas. Lo que se dispare en esa franja se guarda y no se manda.
+
+Las que traen la información: *Resumen del día anterior* (piezas, % de postura y mortalidad por
+sección, y quién no mandó hoja), *Sección sin hoja a cierta hora*, *Postura abajo de lo normal*,
+*Caída de producción contra la semana pasada*, *Gasto de lectura arriba del tope* y *Hojas sin cotejar*.
+
+## Cuando llegue el Excel de Control de Producción
+
+El Excel es la segunda captura del mismo papel y, mientras no se firmen los días, es la cifra real.
+Se carea y se corrige con los guiones del proyecto (`_AGENT\herramientas\carear_excel.py` y
+`carga/corregir_desde_excel_f12.py`, con reversa). Lo corregido se ve en **Calidad de foto → Lo que
+se ha corregido**; lo que más se corrige es lo que hay que escribir en **Configuración → Interpretación
+→ Pistas** para que el lector lo tome en cuenta.
+
 ## Una vez al mes
 
 - **Exportar** el mes de cada sección y guardarlo donde se archiva.
