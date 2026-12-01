@@ -112,3 +112,60 @@ details{margin-bottom:10px}summary{cursor:pointer;font-weight:600;padding:6px 0}
 .paso.ok{border-top-color:var(--ok)}.paso.wa{border-top-color:var(--wa)}.paso.gr{border-top-color:var(--rule)}
 tr.hoy td{background:var(--ac2)}
 tr.futuro td{color:var(--faint)}
+
+/* ===== F17 · cotejo en la grilla: celdas con duda, globo y foto emergente (30-nov-2026) ===== */
+.barra-cotejo{position:sticky;top:54px;z-index:9;background:var(--sup);border:1px solid var(--rule);
+border-radius:7px;box-shadow:var(--sh);padding:8px 12px;margin:0 0 14px;display:flex;gap:8px;
+align-items:center;flex-wrap:wrap}
+.barra-cotejo .conteo{font-size:13px;color:var(--soft);margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}
+.barra-cotejo .conteo b{font-weight:650}
+.barra-cotejo .conteo .er{color:var(--cr)}.barra-cotejo .conteo .wa{color:var(--wa)}
+td.duda{position:relative;padding-left:16px}
+td.duda::before{content:"";position:absolute;left:4px;top:50%;transform:translateY(-50%);
+width:8px;height:8px;border-radius:50%;background:var(--faint)}
+td.duda.er::before{background:var(--cr)}
+td.duda.wa::before{background:var(--wa)}
+td.duda.gr::before{background:var(--faint)}
+td.duda.er input.celda{border-color:var(--cr);background:var(--ac2)}
+td.duda.wa input.celda{border-color:var(--wa);background:var(--wa2)}
+td.duda.gr input.celda{border-style:dashed}
+td.duda:focus{outline:2px solid var(--ac);outline-offset:-2px}
+tr.duda-fila>td:first-child{box-shadow:inset 3px 0 0 var(--cr)}
+tr.duda-fila.wa>td:first-child{box-shadow:inset 3px 0 0 var(--wa)}
+input.celda.tocada{border-color:var(--ok);background:var(--ok2)}
+.nota-bloque{font-size:13px;color:var(--soft);margin:-10px 0 14px;padding:8px 12px;border-left:3px solid var(--wa);
+background:var(--wa2);border-radius:0 6px 6px 0}
+.nota-bloque.er{border-color:var(--cr);background:var(--ac2)}
+.nota-bloque code{font-size:.85em}
+#globo{position:absolute;z-index:40;max-width:360px;background:var(--sup);color:var(--ink);
+border:1px solid var(--rule);border-radius:7px;box-shadow:0 10px 30px -10px rgba(20,30,41,.45);
+padding:10px 12px;font-size:13px;line-height:1.45;display:none}
+#globo.visible{display:block}
+#globo .d+.d{margin-top:8px;padding-top:8px;border-top:1px solid var(--rule2)}
+#globo .d .eti{margin-right:6px}
+#globo .d .q{margin-top:4px;color:var(--soft)}
+#globo .d .q b{color:var(--ink)}
+#globo .d .ev{font-size:12px;color:var(--faint);margin-top:2px}
+#globo .pie{margin-top:8px;font-size:11.5px;color:var(--faint)}
+.emergente{position:fixed;z-index:30;width:min(560px,92vw);height:min(520px,80vh);background:var(--sup);
+border:1px solid var(--rule);border-radius:9px;box-shadow:0 18px 50px -14px rgba(20,30,41,.55);
+display:flex;flex-direction:column;resize:both;overflow:hidden;min-width:280px;min-height:220px}
+.emergente.oculta{display:none}
+.emergente .cabeza{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--rule);
+background:var(--sup2);cursor:move;user-select:none;flex-wrap:wrap}
+.emergente .cabeza b{font-size:13px;margin-right:auto}
+.emergente .cabeza .mini{padding:3px 8px}
+.emergente .marco{flex:1;height:auto;margin:0;border:none;border-radius:0 0 9px 9px}
+.emergente .pie{font-size:11.5px;color:var(--faint);padding:4px 10px;border-top:1px solid var(--rule2)}
+@media(max-width:900px){.emergente{left:0!important;top:auto!important;bottom:0;width:100vw;height:55vh;
+border-radius:9px 9px 0 0;resize:none}.barra-cotejo{top:0}}
+.leyenda-estado{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;
+padding:2px 7px;border-radius:3px;white-space:nowrap}
+.est-por_encima{background:var(--ok2);color:var(--ok)}.est-en_linea{background:var(--wa2);color:var(--wa)}
+.est-por_debajo{background:var(--ac2);color:var(--cr)}.est-sin_referencia{background:var(--sup2);color:var(--faint)}
+.cierre table{font-size:12.5px}.cierre th,.cierre td{padding:6px 8px}
+.cierre tr.seccion td{background:var(--sup2);font-weight:650}
+.cierre tr.total td{border-top:2px solid var(--rule);font-weight:700}
+.cierre .pestanas{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 16px}
+.cierre .pestanas a{padding:7px 12px;border-radius:5px;text-decoration:none;color:var(--soft);font-size:14px;border:1px solid var(--rule)}
+.cierre .pestanas a.on{background:var(--ac2);color:var(--ac);font-weight:600;border-color:transparent}

@@ -1244,13 +1244,17 @@ def guardar(resultado: dict, procesado_por="interprete"):
 
         for d in resultado.get("discrepancias", []):
             cx.execute("""INSERT INTO alze.validacion
-                (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado)
-                VALUES (%s,'R5','warn',%s,%s,%s,%s)""",
+                (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado,
+                 bloque,fila_etiqueta,campo)
+                VALUES (%s,'R5','warn',%s,%s,%s,%s,%s,%s,%s)""",
                 (reporte_id, f"{d.get('bloque')} · renglón {d.get('fila')}",
                  f"Las dos lecturas no coincidieron en «{d.get('campo')}»: "
                  + ("se conservó la primera" if d.get("campo") in NO_SON_DATO
                     else "se marcó ilegible («?»)"),
-                 str(d.get("a"))[:80], str(d.get("b"))[:80]))
+                 str(d.get("a"))[:80], str(d.get("b"))[:80],
+                 # F17: la duda apunta a su celda; «(renglón completo)» es el renglón
+                 d.get("bloque"), None if d.get("fila") is None else str(d.get("fila")),
+                 None if d.get("campo") == "(renglón completo)" else d.get("campo")))
 
     return {"ok": True, "reporte_id": reporte_id,
             "discrepancias": len(resultado.get("discrepancias", []))}

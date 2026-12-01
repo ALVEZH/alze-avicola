@@ -330,10 +330,11 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
                (reporte_id,))
     for etiqueta, motivo in res["sin_parvada"]:
         cx.execute("""INSERT INTO alze.validacion
-                      (reporte_id,regla,nivel,entidad,mensaje,valor_hallado)
-                      VALUES (%s,'V12','error',%s,%s,%s)""",
+                      (reporte_id,regla,nivel,entidad,mensaje,valor_hallado,bloque,fila_etiqueta)
+                      VALUES (%s,'V12','error',%s,%s,%s,'existencia',%s)""",
                    (reporte_id, f"caseta {etiqueta}",
-                    "No se pudo resolver la parvada: el hecho no se escribio", motivo))
+                    "No se pudo resolver la parvada: el hecho no se escribio", motivo,
+                    str(etiqueta)))
     return res
 
 

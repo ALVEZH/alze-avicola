@@ -21,10 +21,11 @@ piezas se produjeron, cuántas unidades reportaron y cuántas están firmadas.
 
 **4. Cotéjalas, una por una.** Pulsa «Cotejar el siguiente».
 
-- Compara la tabla contra la foto que está al lado.
-- Mira el panel de **Validaciones**: ahí salen las celdas que no se pudieron leer y
-  aquellas donde las dos lecturas no coincidieron.
-- Corrige lo que esté mal escrito.
+- Compara la grilla contra la foto: «Ver la foto» (o Alt+F) la abre en una ventana que se
+  mueve y se agranda; «Otra ventana» la manda a otro monitor.
+- Las celdas con un punto son las dudas: rojo, error o ilegible; ámbar, aviso. Pasa el mouse o
+  párate en la celda y te dice qué pasa y qué hacer. «Ir a la siguiente duda» (Alt+D) las recorre.
+- Corrige lo que esté mal escrito y guarda (Ctrl+Enter).
 - **Si no lo puedes leer en la foto, déjalo vacío.** Un hueco se corrige después; un
   número inventado se firma sin que nadie lo note.
 - Pulsa **«Doy OK»**. Te lleva sola a la siguiente.

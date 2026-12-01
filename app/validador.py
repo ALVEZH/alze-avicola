@@ -84,8 +84,14 @@ class Motor:
         p = (self.reglas.get(codigo) or {}).get("parametros") or {}
         return p.get(nombre, defecto)
 
-    def anota(self, codigo, nivel, entidad, mensaje, esperado=None, hallado=None):
-        """El nivel de la regla manda salvo que el hallazgo sea 'ok'."""
+    def anota(self, codigo, nivel, entidad, mensaje, esperado=None, hallado=None,
+              bloque=None, fila=None, campo=None):
+        """
+        El nivel de la regla manda salvo que el hallazgo sea 'ok'. bloque/fila/campo dicen
+        a qué celda de la hoja apunta la duda, para que la pantalla de cotejo la marque ahí
+        (F17): fila es la etiqueta del renglón crudo; sin campo, es el renglón; sin fila, el
+        bloque; sin bloque, el reporte entero.
+        """
         regla = self.reglas.get(codigo)
         if not regla:
             return
@@ -93,7 +99,9 @@ class Motor:
         self.resultados.append({
             "regla": codigo, "nivel": final, "entidad": entidad, "mensaje": mensaje,
             "valor_esperado": None if esperado is None else str(esperado),
-            "valor_hallado": None if hallado is None else str(hallado)})
+            "valor_hallado": None if hallado is None else str(hallado),
+            "bloque": bloque, "fila_etiqueta": None if fila is None else str(fila),
+            "campo": campo})
 
     # ------------------------------------------------------------------ V1
     def v1_balance_aves(self, rep):
@@ -110,7 +118,8 @@ class Motor:
             if calc != f["ex_final"]:
                 malas += 1
                 self.anota("V1", "error", f"caseta {f['e']}",
-                           "El balance de aves no cierra", calc, f["ex_final"])
+                           "El balance de aves no cierra", calc, f["ex_final"],
+                           bloque="existencia", fila=f["e"])
         if filas and not malas:
             self.anota("V1", "ok", "todas",
                        f"Balance de aves correcto en las {len(filas)} casetas")
@@ -138,13 +147,15 @@ class Motor:
                 donde = "el TOTAL" if dec is None else ", ".join(ilegibles)
                 self.anota("V2", "no_verificable", f"columna {t}",
                            f"No se puede comprobar la columna «{t}»: hay una celda ilegible "
-                           f"(«?») en {donde}. Corrígela contra la foto y se recalcula")
+                           f"(«?») en {donde}. Corrígela contra la foto y se recalcula",
+                           bloque="produccion", fila="TOTAL", campo=f"{t}_cajas")
                 continue
             suma = sum(v for _, v in piezas)
             if suma != dec:
                 problemas += 1
                 self.anota("V2", "error", f"columna {t}",
-                           f"La suma de las casetas no reproduce el TOTAL de «{t}»", dec, suma)
+                           f"La suma de las casetas no reproduce el TOTAL de «{t}»", dec, suma,
+                           bloque="produccion", fila="TOTAL", campo=f"{t}_cajas")
         # el gran total
         dec_tot = _declarado(tot["total_cajas"], tot["total_restos"], self.por_caja)
         piezas_tot = [_pz(c["total_cajas"], c["total_restos"], self.por_caja) for c in casetas]
@@ -152,7 +163,8 @@ class Motor:
         if dec_tot is not None and any(v is None for v in piezas_tot):
             self.anota("V2", "no_verificable", "TOTAL piezas",
                        "No se puede comprobar el TOTAL: hay una celda ilegible («?») en la "
-                       "columna TOTAL de alguna caseta")
+                       "columna TOTAL de alguna caseta",
+                       bloque="produccion", fila="TOTAL", campo="total_cajas")
         elif dec_tot is not None:
             if suma_tot == dec_tot:
                 self.anota("V2", "ok", "TOTAL piezas",
@@ -161,7 +173,7 @@ class Motor:
             else:
                 self.anota("V2", "error", "TOTAL piezas",
                            "El TOTAL del papel no coincide con la suma de casetas",
-                           dec_tot, suma_tot)
+                           dec_tot, suma_tot, bloque="produccion", fila="TOTAL", campo="total_cajas")
         if not problemas:
             self.anota("V2", "ok", "columnas", "Todas las columnas legibles cuadran con su TOTAL")
 
@@ -181,7 +193,8 @@ class Motor:
                 malos += 1
                 self.anota("V3", "warn", f"caseta {f['e']}",
                            f"El % escrito a mano no reproduce las piezas leídas "
-                           f"(tolerancia {tol})", f["d"], f["c"])
+                           f"(tolerancia {tol})", f["d"], f["c"],
+                           bloque="produccion", fila=f["e"], campo="pct_prod")
         if revisados and not malos:
             self.anota("V3", "ok", "todas",
                        f"El % declarado coincide con el calculado en {revisados} caseta(s)")
@@ -198,7 +211,8 @@ class Motor:
             calc = float(s["i"]) + float(s["e"] or 0) - float(s["c"] or 0)
             if abs(calc - float(s["f"])) > 0.01:
                 self.anota("V4", "error", f"silo {s['silo_id']}",
-                           "El balance del silo no cierra", round(calc, 2), s["f"])
+                           "El balance del silo no cierra", round(calc, 2), s["f"],
+                           bloque="alimento")
             else:
                 self.anota("V4", "ok", f"silo {s['silo_id']}",
                            f"{s['i']} + {s['e'] or 0} - {s['c'] or 0} = {s['f']}")
@@ -219,7 +233,7 @@ class Motor:
         if abs(float(c) - float(s)) > tol:
             self.anota("V5", "warn", "alimento sección",
                        "El consumo de las casetas difiere de la suma de TODOS los silos",
-                       float(s), float(c))
+                       float(s), float(c), bloque="alimento")
         else:
             self.anota("V5", "ok", "alimento sección",
                        f"Consumo de casetas y silos cuadra dentro de {tol} kg")
@@ -238,7 +252,7 @@ class Motor:
             if abs(calc - float(e["f"])) > 0.001:
                 malos += 1
                 self.anota("V6", "warn", e["t"], "El balance del envase no cierra",
-                           round(calc, 3), e["f"])
+                           round(calc, 3), e["f"], bloque="envases", fila=e["t"], campo="ex_final")
         if filas and not malos:
             self.anota("V6", "ok", "envases", f"Los {len(filas)} renglones de envase cuadran")
 
@@ -267,7 +281,8 @@ class Motor:
                 malas += 1
                 self.anota("V7", "error", f"caseta {f['e']}",
                            "La existencia inicial de hoy no es la final de ayer",
-                           f["ex_final"], f["ex_inicial"])
+                           f["ex_final"], f["ex_inicial"],
+                           bloque="existencia", fila=f["e"], campo="ex_inicial")
         if filas and not malas:
             self.anota("V7", "ok", "todas",
                        f"El arrastre desde {ayer} empata exacto en las {len(filas)} casetas")
@@ -298,7 +313,7 @@ class Motor:
                 malas += 1
                 self.anota("V8", "error", f"caseta {f['e']}",
                            f"La edad no avanzó los {f['dias']} día(s) transcurridos",
-                           f["a"] + f["dias"], f["h"])
+                           f["a"] + f["dias"], f["h"], bloque="existencia", fila=f["e"], campo="edad")
         if not malas:
             self.anota("V8", "ok", "todas",
                        f"La edad avanza exacto en las {len(filas)} casetas")
@@ -315,7 +330,8 @@ class Motor:
         malas = [f for f in filas if f["n"] > 1]
         for f in malas:
             self.anota("V8b", "warn", f"caseta {f['e']}",
-                       "La fecha de nacimiento derivada cambia entre reportes", 1, f["n"])
+                       "La fecha de nacimiento derivada cambia entre reportes", 1, f["n"],
+                       bloque="existencia", fila=f["e"], campo="edad")
         if filas and not malas:
             self.anota("V8b", "ok", "todas",
                        "La fecha de nacimiento derivada es la misma desde todos los reportes")
@@ -323,7 +339,8 @@ class Motor:
     # ------------------------------------------------------------------ V9
     def v9_capacidad(self, rep):
         filas = self.cx.execute("""
-            SELECT c.caseta_id, c.capacidad_aves cap, sum(f.ex_final) aves
+            SELECT c.caseta_id, c.capacidad_aves cap, sum(f.ex_final) aves,
+                   string_agg(DISTINCT p.etiqueta_reporte, ',') etiquetas
             FROM alze.fact_existencia f
             JOIN alze.parvada p ON p.parvada_id=f.parvada_id
             JOIN alze.dim_caseta c ON c.caseta_id=p.caseta_id
@@ -333,9 +350,10 @@ class Motor:
         for f in filas:
             if f["aves"] and f["aves"] > f["cap"]:
                 malas += 1
-                self.anota("V9", "warn", f["caseta_id"],
-                           "Hay más aves que la capacidad registrada de la caseta física",
-                           f["cap"], f["aves"])
+                for et in (f["etiquetas"] or "").split(","):
+                    self.anota("V9", "warn", f["caseta_id"],
+                               "Hay más aves que la capacidad registrada de la caseta física",
+                               f["cap"], f["aves"], bloque="existencia", fila=et, campo="ex_final")
         if filas and not malas:
             self.anota("V9", "ok", "todas", "Ninguna caseta excede su capacidad")
 
@@ -347,19 +365,21 @@ class Motor:
                                 (rep,)).fetchone()["n"]
         self.anota("V10", "error" if mal10 else "ok", "todas",
                    "Hay % de mortalidad calculado sobre cero aves" if mal10
-                   else "Sin división por cero en el % de mortalidad", 0, mal10)
+                   else "Sin división por cero en el % de mortalidad", 0, mal10,
+                   bloque="existencia")
         absurdo = self.cx.execute("""SELECT count(*) n FROM alze.fact_existencia
                                      WHERE reporte_id=%s AND vigente AND pct_mortalidad > 100""",
                                   (rep,)).fetchone()["n"]
         if absurdo:
             self.anota("V10", "error", "todas",
-                       "Hay % de mortalidad mayor a 100: revisar la transcripción", "<=100", absurdo)
+                       "Hay % de mortalidad mayor a 100: revisar la transcripción", "<=100", absurdo,
+                       bloque="existencia")
         mal11 = self.cx.execute("""SELECT count(*) n FROM alze.fact_existencia
                                    WHERE reporte_id=%s AND vigente AND ex_final < 0""",
                                 (rep,)).fetchone()["n"]
         self.anota("V11", "error" if mal11 else "ok", "todas",
                    "Hay existencia final negativa" if mal11
-                   else "Ninguna existencia final es negativa", 0, mal11)
+                   else "Ninguna existencia final es negativa", 0, mal11, bloque="existencia")
 
     # ----------------------------------------------------------------- V13
     def v13_cajas_verosimiles(self, rep):
@@ -413,12 +433,14 @@ class Motor:
                         self.anota("V13", "error", f"caseta {f['etiqueta_caseta']} · {t}_cajas",
                                    f"{c} cajas de «{t}» no es verosímil (tope {tope}): parece el "
                                    f"resto metido en la columna de cajas. Corrígelo contra la foto",
-                                   tope, c)
+                                   tope, c, bloque="produccion", fila=f["etiqueta_caseta"],
+                                   campo=f"{t}_cajas")
                     if r and r != ILEGIBLE and "+" not in r and float(r) >= factor * restos_max:
                         malas += 1
                         self.anota("V13", "error", f"caseta {f['etiqueta_caseta']} · {t}_restos",
                                    f"{r} restos de «{t}» son más de {restos_max:g} cajas: o es «a+b» "
-                                   f"o está mal leído. Corrígelo contra la foto", int(factor * restos_max), r)
+                                   f"o está mal leído. Corrígelo contra la foto", int(factor * restos_max), r,
+                                   bloque="produccion", fila=f["etiqueta_caseta"], campo=f"{t}_restos")
                 except ValueError:
                     continue
         if casetas and not malas:
@@ -448,17 +470,17 @@ class Motor:
             self.anota("R4", "warn", "YEMA · B1 · EXTRA",
                        f"El bloque derecho no se pudo leer en ninguna caseta. "
                        f"Quedan {falta:,} piezas sin desglosar ({pct:.1f}% del día), "
-                       f"y el B1 es huevo de primera", 0, falta)
+                       f"y el B1 es huevo de primera", 0, falta, bloque="produccion")
         elif falta > 0 and f["alguno_ilegible"]:
             self.anota("R4", "warn", "YEMA · B1 · EXTRA",
                        f"Bloque derecho parcialmente ilegible: {falta:,} piezas sin desglosar",
-                       0, falta)
+                       0, falta, bloque="produccion")
         elif falta > 0:
             # Desde F11 una columna vacía es cero: si aun así el TOTAL trae más que la
             # suma de las columnas, no es ilegibilidad, es que el papel no cuadra.
             self.anota("R4", "warn", "YEMA · B1 · EXTRA",
                        f"El TOTAL del papel trae {falta:,} piezas más que la suma de sus "
-                       f"columnas: quedan sin desglosar", 0, falta)
+                       f"columnas: quedan sin desglosar", 0, falta, bloque="produccion")
         else:
             self.anota("R4", "ok", "YEMA · B1 · EXTRA",
                        "El bloque derecho se leyó completo")
@@ -495,10 +517,12 @@ def validar(reportes=None):
                             AND regla NOT IN ('V12','R5')""", (rep,))
             for r in m.resultados:
                 cx.execute("""INSERT INTO alze.validacion
-                    (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                    (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado,
+                     bloque,fila_etiqueta,campo)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (rep, r["regla"], r["nivel"], r["entidad"], r["mensaje"],
-                     r["valor_esperado"], r["valor_hallado"]))
+                     r["valor_esperado"], r["valor_hallado"],
+                     r["bloque"], r["fila_etiqueta"], r["campo"]))
             conteo = {n: sum(1 for x in m.resultados if x["nivel"] == n)
                       for n in ("ok", "warn", "error", "no_verificable")}
             salida.append({"reporte_id": rep, **conteo, "total": len(m.resultados)})

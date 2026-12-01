@@ -406,3 +406,154 @@ def libro_pivote(universo, pivote, dimensiones, medidas, fila, columna, medida,
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# ===================================================================== F17
+def libro_cierre(datos, rango):
+    """
+    El cierre de semana en seis hojas, con las mismas cifras de la pantalla /cierre: contra el
+    estándar, producción por día, resumen por semana, mortalidad, existencia y las notas de qué
+    entra y qué no (lo que la hoja diaria no captura no se inventa).
+    """
+    import io
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    negrita = Font(bold=True, size=10)
+    gris = PatternFill("solid", fgColor="EDEDED")
+    dias = datos["dias"]
+    etiqueta = lambda d: f"{d.day:02d}/{d.month:02d}"           # noqa: E731
+    wb = Workbook()
+    wb.remove(wb.active)
+
+    def hoja(titulo, subtitulo, encabezados):
+        ws = wb.create_sheet(titulo)
+        ws["A1"] = titulo
+        ws["A1"].font = Font(bold=True, size=13)
+        ws["A2"] = subtitulo
+        for i, e in enumerate(encabezados, start=1):
+            c = ws.cell(row=4, column=i, value=e)
+            c.font, c.fill, c.alignment = negrita, gris, Alignment(horizontal="center", wrap_text=True)
+        ws.freeze_panes = "A5"
+        return ws
+
+    def renglon(ws, fila, valores, fuerte=False):
+        for i, v in enumerate(valores, start=1):
+            c = ws.cell(row=fila, column=i, value=v)
+            if fuerte:
+                c.font = negrita
+
+    periodo = f"Semana del {rango['desde']} al {rango['hasta']}"
+    estados = datos["estados"]
+
+    # ------------------------------------------------------- contra el estándar
+    ws = hoja("Contra estándar",
+              f"{periodo} · faltante = cajas que daría el estándar con las aves del día − cajas reales. "
+              f"Banda «en línea»: {datos['parametros']['banda']:g} puntos (tablero.banda_amarilla_pct)",
+              ["Sección", "Caseta", "Raza", "Edad (sem)", "STD % semana"]
+              + [x for d in dias for x in (f"% {etiqueta(d)}", f"faltante {etiqueta(d)}")]
+              + ["% semana", "Faltante cajas semana", "Estado"])
+    fila = 5
+    for s in datos["estandar"]:
+        for c in s["casetas"]:
+            valores = [s["nombre"], c["parvada"], c["raza"], c["edad"], c["std"]]
+            for d in dias:
+                x = c["dias"].get(d) or {}
+                valores += [x.get("pct"), x.get("faltante")]
+            valores += [c["pct"], c["faltante"], estados.get(c["estado"], c["estado"])]
+            renglon(ws, fila, valores)
+            fila += 1
+        t = s["total"]
+        valores = [s["nombre"], "TOTAL", "", "", t["std"]]
+        for d in dias:
+            x = t["dias"][d]
+            valores += [x["pct"], x["faltante"]]
+        valores += [t["pct"], t["faltante"], estados.get(t["estado"], t["estado"])]
+        renglon(ws, fila, valores, fuerte=True)
+        fila += 1
+    t = datos["estandar_total"]
+    renglon(ws, fila, ["TOTAL", "", "", "", t["std"]] + [None] * (2 * len(dias))
+            + [t["pct"], t["faltante"], estados.get(t["estado"], t["estado"])], fuerte=True)
+
+    # ------------------------------------------------------- producción por día
+    tipos = datos["tipos"]
+    ws = hoja("Producción por día",
+              f"{periodo} · cajas = piezas ÷ {datos['parametros']['por_caja']} "
+              f"(EXTRA ÷ {datos['parametros']['por_extra']}). % de línea = bueno + B1 + extra",
+              ["Día", "Secciones con hoja", "Cajas", "Piezas", "Aves", "% postura"]
+              + [x for _, n in tipos for x in (f"{n} cajas", f"{n} %")]
+              + ["Sin desglosar cajas", "% línea", "% segunda"])
+    fila = 5
+    for p in datos["produccion"] + [datos["produccion_total"]]:
+        valores = [etiqueta(p["fecha"]) if p["fecha"] else "TOTAL", p["con_hoja"], p["cajas"],
+                   p["piezas"], p["aves"], p["pct"]]
+        for k, _ in tipos:
+            valores += [p["tipos"].get(k), p["tipos_pct"].get(k)]
+        valores += [p["sin_desglosar"], p["pct_linea"], p["pct_segunda"]]
+        renglon(ws, fila, valores, fuerte=p["fecha"] is None)
+        fila += 1
+
+    # ------------------------------------------------------- por semana
+    ws = hoja("Por semana", f"Las últimas {len(datos['semanas'])} semanas, la consultada al final",
+              ["Semana del", "al", "Días-sección con hoja", "Posibles", "Cajas", "Piezas",
+               "Aves promedio", "Aves-día", "% postura", "% línea", "% segunda"])
+    fila = 5
+    for s in datos["semanas"]:
+        renglon(ws, fila, [s["desde"], s["hasta"], s["dias_seccion"], s["posibles"], s["cajas"],
+                           s["piezas"], s["aves_promedio"], s["aves"], s["pct"], s["pct_linea"],
+                           s["pct_segunda"]], fuerte=s["es_la_consultada"])
+        fila += 1
+
+    # ------------------------------------------------------- mortalidad
+    ws = hoja("Mortalidad", f"{periodo} · % = mortalidad de la semana ÷ aves al inicio de la semana",
+              ["Sección", "Caseta", "Aves al inicio"] + [etiqueta(d) for d in dias] + ["Total", "%"])
+    fila = 5
+    for s in datos["mortalidad"]:
+        for c in s["casetas"]:
+            renglon(ws, fila, [s["nombre"], c["parvada"], c["aves_inicio"]]
+                    + [c["dias"].get(d) for d in dias] + [c["total"], c["pct"]])
+            fila += 1
+        t = s["total"]
+        renglon(ws, fila, [s["nombre"], "TOTAL", t["aves_inicio"]] + [t["dias"][d] for d in dias]
+                + [t["total"], t["pct"]], fuerte=True)
+        fila += 1
+    t = datos["mortalidad_total"]
+    renglon(ws, fila, ["TOTAL", "", t["aves_inicio"]] + [t["dias"][d] for d in dias]
+            + [t["total"], t["pct"]], fuerte=True)
+
+    # ------------------------------------------------------- existencia
+    ws = hoja("Existencia", f"{periodo} · la existencia final del último día con hoja de cada caseta",
+              ["Sección", "Caseta", "Raza", "Edad (sem)", "Existencia", "Último día con hoja"])
+    fila = 5
+    for s in datos["existencia"]:
+        for c in s["casetas"]:
+            renglon(ws, fila, [s["nombre"], c["parvada"], c["raza"], c["edad"], c["aves"], c["fecha"]])
+            fila += 1
+        renglon(ws, fila, [s["nombre"], "TOTAL", "", "", s["total"], ""], fuerte=True)
+        fila += 1
+    renglon(ws, fila, ["TOTAL", "", "", "", datos["existencia_total"], ""], fuerte=True)
+
+    # ------------------------------------------------------- notas
+    ws = wb.create_sheet("Notas")
+    lineas = [
+        ("Cierre de semana · ALZE Avícola", True),
+        (periodo, False),
+        (f"Hay hoja de {datos['con_hoja']} de {datos['posibles']} días-sección posibles; "
+         f"{datos['firmados']} de {datos['renglones']} renglones (parvada × día) están firmados.", False),
+        ("Un día sin hoja no es un día sin producción: es una foto que no llegó o no se pudo leer.", False),
+        ("", False),
+        ("Lo que la hoja diaria NO captura y por eso no está aquí: kilos y peso promedio del huevo,", False),
+        ("peso corporal del ave, peso del huevo por caseta, y todo lo de crianza (otro formato de hoja).", False),
+        ("", False),
+        ("Estándar de la raza: " + ("; ".join(datos.get("fuentes_estandar") or []) or "sin cargar"), False),
+        ("Las curvas se editan o se reemplazan en Catálogos → Curvas de estándar (importar).", False),
+    ]
+    for i, (texto, titulo) in enumerate(lineas, start=1):
+        c = ws.cell(row=i, column=1, value=texto)
+        if titulo:
+            c.font = Font(bold=True, size=12)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
