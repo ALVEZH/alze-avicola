@@ -34,7 +34,7 @@ día sin producción: es una foto que no llegó o no se pudo leer. Los totales s
 {% if faltan %}<div style="margin-top:6px"><b>Sin hoja:</b>
 {% for x in faltan %}{{ x.nombre }} ({% if x.toda %}toda la semana{% else %}{% for d in x.dias %}{{ dia_corto[d] }} {{ d.day }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}){% if not loop.last %} · {% endif %}{% endfor %}.</div>{% endif %}
 {% if sin_parvada_ilegible %}<div style="margin-top:6px"><b>Renglones con la etiqueta de caseta ilegible</b> (no entran a ninguna tabla):
-{% for x in sin_parvada_ilegible %}{{ x.unidad_id }}: {{ x.renglones }} renglón{{ 'es' if x.renglones != 1 else '' }} en {{ x.hojas }} hoja{{ 's' if x.hojas != 1 else '' }}{% if not loop.last %} · {% endif %}{% endfor %}.
+{% for x in sin_parvada_ilegible %}{{ x.unidad_id }}: {{ x.renglones }} {{ 'renglones' if x.renglones != 1 else 'renglón' }} en {{ x.hojas }} hoja{{ 's' if x.hojas != 1 else '' }}{% if not loop.last %} · {% endif %}{% endfor %}.
 Se corrige la etiqueta en <a href="/validacion?semana={{ rango.desde }}">Dudas</a>.</div>{% endif %}
 {% if sin_parvada_censo %}<div style="margin-top:6px"><b>Casetas que no están en el censo de parvadas</b> (sus renglones no entran a ninguna tabla):
 {% for x in sin_parvada_censo %}{{ x.unidad_id }} caseta {{ x.etiqueta }} ({{ x.hojas }} hoja{{ 's' if x.hojas != 1 else '' }}){% if not loop.last %} · {% endif %}{% endfor %}.
