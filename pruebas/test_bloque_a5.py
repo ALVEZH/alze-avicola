@@ -129,20 +129,35 @@ def test_p01b_aves_negativas_se_rechazan_sin_romper():
 
 # ------------------------------------------------ P-03: curva de estandar
 def test_p03_se_puede_capturar_la_curva():
-    """Llave compuesta (raza, semana): el editor debe manejarla."""
+    """
+    Llave compuesta (raza, semana): el editor debe manejarla.
+
+    Desde el 30-nov-2026 la semana 99 de Hy-Line existe de verdad (F17, DEC-019): la prueba la borraba
+    antes y después, y en producción se llevó la fila real el 1-dic. Ahora guarda lo que había y lo
+    devuelve, pase lo que pase.
+    """
     c, _ = entrar("pr_oper")
     with db() as cx:
+        cur = cx.execute("SELECT * FROM alze.estandar WHERE raza='hyline_w80' AND semana=99")
+        columnas = [d.name for d in cur.description]
+        respaldo = cur.fetchone()
         cx.execute("DELETE FROM alze.estandar WHERE raza='hyline_w80' AND semana=99")
-    r = c.post("/catalogos/estandares",
-               data={"accion": "crear", "campo_raza": "hyline_w80", "campo_semana": "99",
-                     "campo_pct_postura": "62.5", "campo_consumo_g_ave_dia": "106.4",
-                     "campo_fuente": "prueba automatizada"}, follow_redirects=False)
-    assert r.status_code == 303
-    with db() as cx:
-        f = cx.execute("SELECT pct_postura, consumo_g_ave_dia FROM alze.estandar "
-                       "WHERE raza='hyline_w80' AND semana=99").fetchone()
-        cx.execute("DELETE FROM alze.estandar WHERE raza='hyline_w80' AND semana=99")
-    assert f and float(f[0]) == 62.5 and float(f[1]) == 106.4
+    try:
+        r = c.post("/catalogos/estandares",
+                   data={"accion": "crear", "campo_raza": "hyline_w80", "campo_semana": "99",
+                         "campo_pct_postura": "62.5", "campo_consumo_g_ave_dia": "106.4",
+                         "campo_fuente": "prueba automatizada"}, follow_redirects=False)
+        assert r.status_code == 303
+        with db() as cx:
+            f = cx.execute("SELECT pct_postura, consumo_g_ave_dia FROM alze.estandar "
+                           "WHERE raza='hyline_w80' AND semana=99").fetchone()
+        assert f and float(f[0]) == 62.5 and float(f[1]) == 106.4
+    finally:
+        with db() as cx:
+            cx.execute("DELETE FROM alze.estandar WHERE raza='hyline_w80' AND semana=99")
+            if respaldo:
+                cx.execute(f"INSERT INTO alze.estandar ({','.join(columnas)}) "
+                           f"VALUES ({','.join(['%s'] * len(columnas))})", respaldo)
 
 
 def test_p03_semana_fuera_de_rango_se_rechaza():

@@ -173,7 +173,8 @@ def test_comparar_con_el_estandar_usa_una_sola_convencion():
 
 def _fila(fecha, unidad, parvada, piezas, aves, std, raza="hyline_w80", mort=0, edad=50, **extra):
     f = {"fecha": fecha, "unidad_id": unidad, "parvada": parvada, "raza": raza, "edad_semanas": edad,
-         "ex_inicial": aves + mort, "ex_final": aves, "mortalidad": mort, "piezas_total": piezas,
+         "ex_inicial": (aves + mort) if aves is not None else None, "ex_final": aves, "mortalidad": mort,
+         "piezas_total": piezas,
          "pct_prod_calculado": round(piezas / aves * 100, 2) if (piezas is not None and aves) else None,
          "estandar_pct_postura": std, "firmado": False, "sin_desglosar_piezas": 0,
          "bueno_piezas": piezas, "b1_piezas": 0, "extra_piezas": 0, "fragil1_piezas": 0, "fragil2_piezas": 0,
@@ -228,13 +229,14 @@ def test_produccion_por_dia_y_mortalidad_con_cifras_conocidas():
 def test_la_mortalidad_alta_se_marca_y_el_total_se_da_con_y_sin_ella():
     """S09 caseta 2, nov-2026: 1,680 y 3,392 «muertas» con 98 semanas eran una despoblación (crítica B3)."""
     d1, d2 = date(2026, 11, 19), date(2026, 11, 20)
-    u = [_fila(d1, "S09", "2", 100, 5000, 70, mort=1680), _fila(d2, "S09", "2", 100, 3300, 70, mort=12),
-         _fila(d1, "S09", "1", 30000, 36000, 85, mort=65)]
+    # 1,680 de 6,680 aves = 25 % (alta); 3 de 3,303 = 0.09 % (normal); 65 de 36,065 = 0.18 % (alta con 0.15)
+    u = [_fila(d1, "S09", "2", 100, 5000, 70, mort=1680), _fila(d2, "S09", "2", 100, 3300, 70, mort=3),
+         _fila(d1, "S09", "1", 30000, 36000, 85, mort=50)]
     mort, mt = cierre.mortalidad(u, [d1, d2], {}, mort_max_pct=0.15)
     c2 = [c for c in mort[0]["casetas"] if c["parvada"] == "2"][0]
     assert c2["dias"][d1]["alta"] is True and c2["dias"][d2]["alta"] is False
-    assert c2["total"] == 1692 and c2["total_sin_altas"] == 12 and c2["altas"] == 1
-    assert mt["total"] == 1757 and mt["total_sin_altas"] == 77
+    assert c2["total"] == 1683 and c2["total_sin_altas"] == 3 and c2["altas"] == 1
+    assert mt["total"] == 1733 and mt["total_sin_altas"] == 53
     # con el parámetro en 0 nada se marca: la convención la fija Control de Producción
     mort0, _ = cierre.mortalidad(u, [d1, d2], {}, mort_max_pct=0)
     assert all(not x["alta"] for c in mort0[0]["casetas"] for x in c["dias"].values())
