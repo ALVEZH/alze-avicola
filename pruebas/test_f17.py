@@ -13,6 +13,7 @@ Lo que se prueba:
   · el cálculo del cierre cuadra con el universo y con cifras conocidas (faltante de S02 C2 del PDF: 7 cajas).
 """
 import json
+import os
 import re
 import sys
 from datetime import date
@@ -21,7 +22,10 @@ import httpx
 import pytest
 
 sys.path.insert(0, "/opt/avicola/app")
-from test_bloque_a import BASE, db, entrar, usuarios_de_prueba  # noqa: E402,F401
+from test_bloque_a import BASE, DSN, db, entrar, usuarios_de_prueba  # noqa: E402,F401
+
+# main lee el DSN del ambiente; corriendo este archivo solo (sin el resto de la suite) nadie lo pone
+os.environ.setdefault("AVICOLA_DB_DSN", DSN)
 from test_ilegible import REP, una_celda_ilegible  # noqa: E402,F401
 
 import cierre  # noqa: E402
