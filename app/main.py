@@ -4029,6 +4029,7 @@ def _datos_cierre(r, u):
     datos = cierre.armar(universo, historico, r, parametros, nombres, len(produccion))
     datos["hay_estandar"] = uno("SELECT count(*) n FROM alze.estandar")["n"] > 0
     datos["razas"] = {x["raza"]: x["nombre"] for x in todos("SELECT raza, nombre FROM alze.dim_raza")}
+    datos["dia_corto"] = {d: DIAS_ES[d.weekday()][:2] for d in datos["dias"]}
     datos["fuentes_estandar"] = [x["fuente"] for x in todos(
         "SELECT DISTINCT fuente FROM alze.estandar WHERE fuente IS NOT NULL ORDER BY 1")]
     return datos

@@ -59,7 +59,7 @@ contra lo que daría el estándar de la raza a esa edad con las aves del día. E
 {% if estandar_total.sin_raza %}<b>{{ estandar_total.sin_raza }} caseta(s) sin raza confirmada</b>: se confirma en
 <a href="/catalogos/parvadas">Catálogos → Parvadas</a>.{% endif %}</p>
 <div class="tabla"><table><thead><tr><th>Caseta</th><th>Raza</th><th class="n">Edad</th><th class="n">STD %</th>
-  {% for d in dias %}<th class="n">{{ d.strftime('%a')[:2]|lower }} {{ d.day }}</th>{% endfor %}
+  {% for d in dias %}<th class="n">{{ dia_corto[d] }} {{ d.day }}</th>{% endfor %}
   <th class="n">% semana</th><th class="n">Faltante cajas</th><th>Estado</th></tr></thead><tbody>
 {% for s in estandar %}
   <tr class="seccion"><td colspan="4">{{ s.nombre }}</td>
@@ -90,7 +90,7 @@ Los kilos y el peso promedio del huevo no se capturan en la hoja diaria y por es
 <div class="tabla"><table><thead><tr><th>Día</th><th class="n">Secc.</th><th class="n">Cajas</th><th class="n">Piezas</th><th class="n">Aves</th><th class="n">% postura</th>
   {% for k, nombre in tipos %}<th class="n">{{ nombre }}</th>{% endfor %}<th class="n">Sin desgl.</th><th class="n">% línea</th><th class="n">% segunda</th></tr></thead><tbody>
 {% for p in produccion %}
-  <tr><td>{{ p.fecha.strftime('%a')[:2]|lower }} {{ p.fecha.strftime('%d/%m') }}</td>
+  <tr><td>{{ dia_corto[p.fecha] }} {{ p.fecha.strftime('%d/%m') }}</td>
   {% if p.sin_hoja %}<td colspan="{{ 8 + tipos|length }}" class="ayuda">sin hoja leída</td>
   {% else %}<td class="n">{{ p.con_hoja }}</td><td class="n">{{ n1(p.cajas) }}</td><td class="n">{{ n0(p.piezas) }}</td><td class="n">{{ n0(p.aves) }}</td><td class="n"><b>{{ n2(p.pct) }}</b></td>
     {% for k, nombre in tipos %}<td class="n">{{ n1(p.tipos[k]) }}<div class="ayuda" style="margin:0">{{ n2(p.tipos_pct[k]) }}%</div></td>{% endfor %}
@@ -126,7 +126,7 @@ cuántos días-sección tuvieron hoja: dos semanas con cobertura distinta no se 
 día con hoja de la semana; el % es la mortalidad de la semana sobre esas aves. La acumulada desde el alojamiento no sale porque la
 plataforma no tiene las hojas desde que entró cada parvada.</p>
 <div class="tabla"><table><thead><tr><th>Caseta</th><th class="n">Aves al inicio</th>
-  {% for d in dias %}<th class="n">{{ d.strftime('%a')[:2]|lower }} {{ d.day }}</th>{% endfor %}<th class="n">Total</th><th class="n">%</th></tr></thead><tbody>
+  {% for d in dias %}<th class="n">{{ dia_corto[d] }} {{ d.day }}</th>{% endfor %}<th class="n">Total</th><th class="n">%</th></tr></thead><tbody>
 {% for s in mortalidad %}
   <tr class="seccion"><td>{{ s.nombre }}</td><td class="n">{{ n0(s.total.aves_inicio) }}</td>
     {% for d in dias %}<td class="n">{{ s.total.dias[d] }}</td>{% endfor %}<td class="n">{{ s.total.total }}</td><td class="n">{{ n2(s.total.pct) }}</td></tr>
