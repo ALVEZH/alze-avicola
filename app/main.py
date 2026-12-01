@@ -873,6 +873,21 @@ CATALOGOS = {
             ("peso_corporal_g", "Peso corporal g", "entero", None, True),
             ("fuente", "Fuente", "texto", None, True),
         ]},
+    "validaciones": {
+        "tabla": "app.regla_validacion", "pk": ["codigo"], "titulo": "Validaciones",
+        "desc": "Las reglas que revisan cada hoja y el texto que ve quien coteja al pararse en la "
+                "celda marcada («qué hacer»). Se apagan y se ajustan aquí, sin tocar código.",
+        "orden": "orden, codigo", "permiso_ver": "validaciones.ver",
+        "permiso_editar": "validaciones.editar",
+        "cols": [
+            ("codigo", "Código", "texto", None, False),
+            ("nombre", "Nombre", "texto", None, True),
+            ("bloque", "Bloque", "texto", None, False),
+            ("nivel", "Nivel", "opcion", "error|warn", True),
+            ("activa", "Activa", "booleano", None, True),
+            ("que_hacer", "Qué hacer (lo ve quien coteja)", "texto", None, True),
+            ("descripcion", "Descripción", "texto", None, True),
+        ]},
 }
 
 
@@ -1310,6 +1325,72 @@ def cola_validacion(request: Request, semana: str = None, desde: str = None, has
         puede_firmar="reportes.validar" in u["permisos"]))
 
 
+def _etiqueta_normal(texto):
+    """«CASETA 1», «CAS. 1» y «1» son el mismo renglón; «TOTAL» y «CONO DF» se comparan tal cual."""
+    from normalizador import etiqueta_caseta
+    try:
+        return (etiqueta_caseta(texto) or "").upper()
+    except Exception:
+        return str(texto or "").strip().upper()
+
+
+def _clase_duda(lista):
+    niveles = {d["nivel"] for d in lista}
+    if niveles & {"error", "ilegible"}:
+        return "er"
+    if "warn" in niveles:
+        return "wa"
+    return "gr"
+
+
+def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible):
+    """
+    Cada duda abierta se cuelga de su celda, de su renglón o de su bloque, según lo que la
+    regla pudo señalar (F17). La pantalla ya no lista las validaciones: las pinta donde están.
+      celda  → "bloque|fila|campo"   fila → "bloque|fila"   bloque → "bloque"   general → []
+    Las celdas «?» (ilegibles) también son duda, con el texto del parámetro cotejo.ayuda_ilegible.
+    """
+    renglon = {}
+    for clave, b in bloques.items():
+        for f in b["filas"]:
+            renglon.setdefault((clave, _etiqueta_normal(f["etiqueta"])), f["fila"])
+    out = {"celda": {}, "fila": {}, "bloque": {}, "general": [],
+           "conteo": {"error": 0, "warn": 0, "no_verificable": 0, "ilegible": 0}}
+    for v in validaciones:
+        if v["nivel"] == "ok" or v.get("resuelta"):
+            continue
+        d = {"regla": v["regla"], "nivel": v["nivel"], "mensaje": v["mensaje"],
+             "esperado": v["valor_esperado"], "hallado": v["valor_hallado"],
+             "que_hacer": que_hacer.get(v["regla"]), "entidad": v["entidad"]}
+        out["conteo"][v["nivel"]] = out["conteo"].get(v["nivel"], 0) + 1
+        bloque = v.get("bloque")
+        if bloque not in bloques:
+            out["general"].append(d)
+            continue
+        fila = None
+        if v.get("fila_etiqueta") is not None:
+            fila = renglon.get((bloque, _etiqueta_normal(v["fila_etiqueta"])))
+        if fila is None:
+            out["bloque"].setdefault(bloque, []).append(d)
+        elif v.get("campo") and v["campo"] in [c[0] for c in bloques[bloque]["cols"]]:
+            out["celda"].setdefault(f"{bloque}|{fila}|{v['campo']}", []).append(d)
+        else:
+            out["fila"].setdefault(f"{bloque}|{fila}", []).append(d)
+    for clave, b in bloques.items():
+        for f in b["filas"]:
+            for c in b["cols"]:
+                if f[c[0]] == "?":
+                    out["conteo"]["ilegible"] += 1
+                    out["celda"].setdefault(f"{clave}|{f['fila']}|{c[0]}", []).insert(
+                        0, {"regla": "?", "nivel": "ilegible", "mensaje": "Celda ilegible",
+                            "esperado": None, "hallado": None, "que_hacer": ayuda_ilegible,
+                            "entidad": None})
+    out["clase"] = {k: _clase_duda(v) for grupo in ("celda", "fila") for k, v in out[grupo].items()}
+    out["clase"].update({k: _clase_duda(v) for k, v in out["bloque"].items()})
+    out["abiertas"] = (out["conteo"]["error"] + out["conteo"]["warn"] + out["conteo"]["ilegible"])
+    return out
+
+
 @app.get("/validacion/{reporte_id}", response_class=HTMLResponse)
 def ver_validacion(reporte_id: str, request: Request, dia: str = None,
                   u=Depends(requiere("reportes.ver"))):
@@ -1339,6 +1420,11 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
     resumen = uno("""SELECT count(*) casetas, COALESCE(sum(piezas_total),0) piezas
                      FROM alze.fact_produccion WHERE reporte_id=%s AND vigente""", (reporte_id,))
     mi_persona = uno("SELECT persona_id FROM app.usuario WHERE usuario_id=%s", (u["usuario_id"],))
+    que_hacer = {r["codigo"]: r["que_hacer"] for r in todos(
+        "SELECT codigo, que_hacer FROM app.regla_validacion")}
+    dudas = _dudas(bloques, validaciones, que_hacer,
+                   config("cotejo.ayuda_ilegible", "La lectura no pudo leer esta celda: escribe lo "
+                          "que dice la foto."))
 
     # Contexto del asistente: solo existe si se llego aqui desde un dia.
     paso = None
@@ -1361,7 +1447,7 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
 
     return plantillas.TemplateResponse(request, "validacion.html", ctx(
         request, u, rep=rep, bloques=bloques, validaciones=validaciones, firmas=firmas,
-        correcciones=correcciones, resumen=resumen, paso=paso,
+        correcciones=correcciones, resumen=resumen, paso=paso, dudas=dudas,
         personas=todos("SELECT persona_id,nombre,tipo FROM app.persona WHERE activa ORDER BY nombre"),
         mi_persona=(mi_persona or {}).get("persona_id"),
         puede_corregir="reportes.corregir" in u["permisos"],
@@ -3915,6 +4001,59 @@ async def publicar_reporte_del_rango(request: Request, u=Depends(requiere("repor
                      "sin_firmar": sin_firmar}, ip=ip_de(request))
     return RedirectResponse(f"/reportes/publicados?msg=Publicado «{titulo}». "
                             "Ya lo puede descargar quien tenga acceso.", 303)
+
+
+# ===================================================================== F17
+# CIERRE DE SEMANA CONTRA EL ESTÁNDAR
+#
+# Victor, 30-nov-2026: «hay un estándar de la raza para validar por sección si
+# estamos por encima, en línea con la raza o por debajo de la producción… y
+# reportes que hay que hacer para consultar en la aplicación». Lo que Control
+# de Producción arma a mano en el Excel del cierre, calculado desde v_universo.
+# El cálculo vive en cierre.py (sin base, probado con cifras); aquí sólo se
+# leen los renglones y los parámetros y se entregan a la plantilla o al Excel.
+# =====================================================================
+def _datos_cierre(r, u):
+    import cierre
+    parametros = {"por_caja": config_int("huevo.piezas_por_caja", 360),
+                  "por_extra": config_int("huevo.piezas_por_caja_extra", 240),
+                  "banda": _num("tablero.banda_amarilla_pct", 0),
+                  "n_semanas": max(1, min(26, config_int("cierre.semanas_historico", 8)))}
+    unidad = ambito(u)
+    universo = _universo(r["desde"], r["hasta"], False, unidad)
+    historico = _universo(r["desde"] - _td(days=7 * (parametros["n_semanas"] - 1)), r["hasta"],
+                          False, unidad)
+    nombres = {x["unidad_id"]: x["nombre"] for x in todos("SELECT unidad_id, nombre FROM alze.dim_unidad")}
+    produccion = todos("""SELECT unidad_id FROM alze.dim_unidad WHERE activa AND tipo='produccion'
+                          AND (%s::text IS NULL OR unidad_id = %s::text)""", (unidad, unidad))
+    datos = cierre.armar(universo, historico, r, parametros, nombres, len(produccion))
+    datos["hay_estandar"] = uno("SELECT count(*) n FROM alze.estandar")["n"] > 0
+    datos["razas"] = {x["raza"]: x["nombre"] for x in todos("SELECT raza, nombre FROM alze.dim_raza")}
+    datos["fuentes_estandar"] = [x["fuente"] for x in todos(
+        "SELECT DISTINCT fuente FROM alze.estandar WHERE fuente IS NOT NULL ORDER BY 1")]
+    return datos
+
+
+@app.get("/cierre", response_class=HTMLResponse)
+def cierre_de_semana(request: Request, semana: str = None, u=Depends(requiere("reportes.ver"))):
+    """Siempre una semana completa (lunes a domingo): es lo que Control de Producción cierra."""
+    r = _rango(semana)
+    datos = _datos_cierre(r, u)
+    return plantillas.TemplateResponse(request, "cierre.html", ctx(request, u, rango=r, **datos))
+
+
+@app.get("/cierre.xlsx")
+def cierre_excel(request: Request, semana: str = None, u=Depends(requiere("reportes.ver"))):
+    from fastapi.responses import Response
+    import exportador
+    r = _rango(semana)
+    datos = _datos_cierre(r, u)
+    libro = exportador.libro_cierre(datos, r)
+    auditar(u, "cierre_excel", "cierre", str(r["desde"]), ip=ip_de(request),
+            despues={"renglones": datos["renglones"]})
+    nombre = f"ALZE-cierre-{r['desde']}-a-{r['hasta']}.xlsx"
+    return Response(libro, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
 
 
 # ===================================================================== F16

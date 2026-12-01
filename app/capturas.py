@@ -60,6 +60,11 @@ PANTALLAS = [
      "Se descarga, se abre en la dinámica y se publica desde aquí. El resumen por sección trae el "
      "% de postura con semáforo (contra el estándar o contra la misma sección 4 semanas antes), el "
      "% diario de mortalidad y los días sin hoja; los umbrales están en Configuración → Tablero."),
+    ("cierre", "/cierre", "Cierre de semana",
+     "Lo que Control de Producción cierra cada semana, calculado desde las hojas leídas: por caseta y "
+     "día contra el estándar de la raza (por encima · en línea · por debajo, y las cajas que faltaron), "
+     "producción general por día y tipo, resumen por semana, mortalidad y existencia. Se descarga en Excel. "
+     "Lo que la hoja diaria no captura (pesos, kilos, crianza) no sale: se dice."),
     ("pivote", "/tablero/pivote", "Tabla dinámica",
      "Cruces sobre el universo de datos, y la descarga que trae la tabla y los datos crudos."),
     ("exportar", "/exportar", "Exportar a Excel",

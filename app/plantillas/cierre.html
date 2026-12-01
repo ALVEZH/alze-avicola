@@ -1,0 +1,178 @@
+{% extends "base.html" %}{% block titulo %}Cierre de semana{% endblock %}{% block cuerpo %}
+{% macro n0(x) %}{% if x is none %}—{% else %}{{ '{:,.0f}'.format(x) }}{% endif %}{% endmacro %}
+{% macro n1(x) %}{% if x is none %}—{% else %}{{ '{:,.1f}'.format(x) }}{% endif %}{% endmacro %}
+{% macro n2(x) %}{% if x is none %}—{% else %}{{ '{:,.2f}'.format(x) }}{% endif %}{% endmacro %}
+{% macro estado(e) %}<span class="leyenda-estado est-{{ e }}">{{ estados.get(e, e) }}</span>{% endmacro %}
+<p class="ayuda"><a href="/semana?semana={{ rango.desde }}">Semana</a> / Cierre de semana</p>
+<h1>Cierre de semana</h1>
+<p class="sub">{{ rango.etiqueta }} · lo que Control de Producción cierra cada semana, calculado desde las hojas
+leídas y comparado contra el estándar de la raza. Lo que no está firmado es provisional.</p>
+
+<div class="semana">
+  <div class="nav">
+    <a class="boton sec mini" href="/cierre?semana={{ rango.anterior }}">&#9664; Semana anterior</a>
+    {% if not rango.es_la_actual %}<a class="boton sec mini" href="/cierre">Esta semana</a>{% endif %}
+    <a class="boton sec mini" href="/cierre?semana={{ rango.siguiente }}">Semana siguiente &#9654;</a>
+  </div>
+  <form method="get" action="/cierre" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+    <label class="ayuda" style="margin:0">Otra semana: un día de ella</label>
+    <input type="date" name="semana" class="ed" value="{{ rango.desde }}" style="width:150px">
+    <button class="sec mini">Ver</button>
+  </form>
+</div>
+
+{% if renglones == 0 %}
+<div class="aviso b">No hay ninguna hoja leída en esta semana. Las fotos que llegaron se ven en
+<a href="/semana?semana={{ rango.desde }}">Semana</a>.</div>
+{% else %}
+{% if firmados < renglones %}<div class="aviso w"><b>Provisional:</b> {{ renglones - firmados }} de {{ renglones }} renglones
+(parvada × día) no están firmados por Control de Producción. Se firma en <a href="/validacion?semana={{ rango.desde }}">Dudas</a>.</div>{% endif %}
+<div class="aviso i">Hay hoja de <b>{{ con_hoja }} de {{ posibles }}</b> días-sección posibles. Un día sin hoja no es un
+día sin producción: es una foto que no llegó o no se pudo leer. Los totales son de las hojas que sí hay.</div>
+{% if not hay_estandar %}<div class="aviso w">No hay curvas de estándar cargadas: la comparación sale «sin referencia».
+Se cargan en <a href="/catalogos/estandares">Catálogos → Curvas de estándar</a>.</div>{% endif %}
+
+<p style="margin:-6px 0 14px;display:flex;gap:8px;flex-wrap:wrap">
+  <a class="boton sec mini" href="/cierre.xlsx?semana={{ rango.desde }}">Descargar en Excel</a>
+  <a class="boton sec mini" href="/reporte?semana={{ rango.desde }}">Reporte de la semana</a>
+  <a class="boton sec mini" href="/catalogos/estandares">Curvas de estándar</a>
+</p>
+
+<div class="cierre">
+<div class="pestanas" id="pestanas">
+  <a href="#estandar" data-vista="estandar">Contra el estándar</a>
+  <a href="#produccion" data-vista="produccion">Producción por día</a>
+  <a href="#semanas" data-vista="semanas">Por semana</a>
+  <a href="#mortalidad" data-vista="mortalidad">Mortalidad</a>
+  <a href="#existencia" data-vista="existencia">Existencia</a>
+</div>
+
+{# ------------------------------------------------------------ contra el estándar #}
+<section id="estandar" class="vista">
+<h2>Contra el estándar de la raza</h2>
+<p class="ayuda" style="margin-bottom:10px">Por caseta y por día: el % de postura obtenido y, debajo, las cajas que faltaron
+contra lo que daría el estándar de la raza a esa edad con las aves del día. En la semana:
+{{ estado('por_encima') }} igual o más que el estándar ·
+{{ estado('en_linea') }} hasta {{ '{:g}'.format(parametros.banda) }} puntos por debajo (parámetro «Banda amarilla del semáforo») ·
+{{ estado('por_debajo') }} más abajo ·
+{{ estado('sin_referencia') }} la parvada no tiene raza confirmada o la curva no tiene esa semana.
+{% if estandar_total.sin_raza %}<b>{{ estandar_total.sin_raza }} caseta(s) sin raza confirmada</b>: se confirma en
+<a href="/catalogos/parvadas">Catálogos → Parvadas</a>.{% endif %}</p>
+<div class="tabla"><table><thead><tr><th>Caseta</th><th>Raza</th><th class="n">Edad</th><th class="n">STD %</th>
+  {% for d in dias %}<th class="n">{{ d.strftime('%a')[:2]|lower }} {{ d.day }}</th>{% endfor %}
+  <th class="n">% semana</th><th class="n">Faltante cajas</th><th>Estado</th></tr></thead><tbody>
+{% for s in estandar %}
+  <tr class="seccion"><td colspan="4">{{ s.nombre }}</td>
+    {% for d in dias %}{% set x = s.total.dias[d] %}<td class="n">{{ n2(x.pct) }}{% if x.faltante %}<div class="ayuda" style="margin:0">−{{ n1(x.faltante) }} cj</div>{% endif %}</td>{% endfor %}
+    <td class="n">{{ n2(s.total.pct) }}<div class="ayuda" style="margin:0">std {{ n2(s.total.std) }}</div></td>
+    <td class="n">{{ n1(s.total.faltante) }}</td><td>{{ estado(s.total.estado) }}</td></tr>
+  {% for c in s.casetas %}
+  <tr><td><b>{{ c.parvada }}</b></td><td class="ayuda">{{ razas.get(c.raza, c.raza) or 'sin raza' }}</td>
+    <td class="n">{{ c.edad if c.edad is not none else '—' }}</td><td class="n">{{ n2(c.std) }}</td>
+    {% for d in dias %}{% set x = c.dias.get(d) %}<td class="n">{% if x %}{{ n2(x.pct) }}{% if x.faltante %}<div class="ayuda" style="margin:0">−{{ n1(x.faltante) }} cj</div>{% endif %}{% else %}<span class="ayuda">sin hoja</span>{% endif %}</td>{% endfor %}
+    <td class="n"><b>{{ n2(c.pct) }}</b></td><td class="n">{{ n1(c.faltante) }}</td><td>{{ estado(c.estado) }}</td></tr>
+  {% endfor %}
+{% endfor %}
+  <tr class="total"><td colspan="3">Total de la granja (hojas que hay)</td><td class="n">{{ n2(estandar_total.std) }}</td>
+    <td colspan="{{ dias|length }}" class="ayuda">{{ estandar_total.casetas }} casetas con hoja</td>
+    <td class="n">{{ n2(estandar_total.pct) }}</td><td class="n">{{ n1(estandar_total.faltante) }}</td><td>{{ estado(estandar_total.estado) }}</td></tr>
+</tbody></table></div>
+{% if fuentes_estandar %}<p class="ayuda">Curvas: {{ fuentes_estandar|join(' · ') }}. Si Control de Producción usa otra tabla de estándar,
+se importa por <a href="/catalogos/estandares/importar">Curvas de estándar → Importar</a> y esta pantalla la toma.</p>{% endif %}
+</section>
+
+{# ------------------------------------------------------------ producción por día #}
+<section id="produccion" class="vista">
+<h2>Producción general de huevo por día</h2>
+<p class="ayuda" style="margin-bottom:10px">Cajas = piezas ÷ {{ parametros.por_caja }} (EXTRA ÷ {{ parametros.por_extra }}).
+% de línea = bueno + B1 + extra; % de segunda = el resto. «Sin desglosar» es lo que el TOTAL del papel trae de más que sus columnas.
+Los kilos y el peso promedio del huevo no se capturan en la hoja diaria y por eso no salen aquí.</p>
+<div class="tabla"><table><thead><tr><th>Día</th><th class="n">Secc.</th><th class="n">Cajas</th><th class="n">Piezas</th><th class="n">Aves</th><th class="n">% postura</th>
+  {% for k, nombre in tipos %}<th class="n">{{ nombre }}</th>{% endfor %}<th class="n">Sin desgl.</th><th class="n">% línea</th><th class="n">% segunda</th></tr></thead><tbody>
+{% for p in produccion %}
+  <tr><td>{{ p.fecha.strftime('%a')[:2]|lower }} {{ p.fecha.strftime('%d/%m') }}</td>
+  {% if p.sin_hoja %}<td colspan="{{ 8 + tipos|length }}" class="ayuda">sin hoja leída</td>
+  {% else %}<td class="n">{{ p.con_hoja }}</td><td class="n">{{ n1(p.cajas) }}</td><td class="n">{{ n0(p.piezas) }}</td><td class="n">{{ n0(p.aves) }}</td><td class="n"><b>{{ n2(p.pct) }}</b></td>
+    {% for k, nombre in tipos %}<td class="n">{{ n1(p.tipos[k]) }}<div class="ayuda" style="margin:0">{{ n2(p.tipos_pct[k]) }}%</div></td>{% endfor %}
+    <td class="n">{{ n1(p.sin_desglosar) }}</td><td class="n">{{ n2(p.pct_linea) }}</td><td class="n">{{ n2(p.pct_segunda) }}</td>{% endif %}</tr>
+{% endfor %}
+  {% set p = produccion_total %}
+  <tr class="total"><td>Semana</td><td class="n">{{ p.con_hoja }}</td><td class="n">{{ n1(p.cajas) }}</td><td class="n">{{ n0(p.piezas) }}</td><td class="n">{{ n0(p.aves) }}</td><td class="n">{{ n2(p.pct) }}</td>
+    {% for k, nombre in tipos %}<td class="n">{{ n1(p.tipos[k]) }}<div class="ayuda" style="margin:0">{{ n2(p.tipos_pct[k]) }}%</div></td>{% endfor %}
+    <td class="n">{{ n1(p.sin_desglosar) }}</td><td class="n">{{ n2(p.pct_linea) }}</td><td class="n">{{ n2(p.pct_segunda) }}</td></tr>
+</tbody></table></div>
+<p class="ayuda">«Aves» es la suma de la existencia final de las casetas con hoja ese día; el % de postura es piezas ÷ aves de las casetas que traen las dos cifras.</p>
+</section>
+
+{# ------------------------------------------------------------ por semana #}
+<section id="semanas" class="vista">
+<h2>Resumen por semana</h2>
+<p class="ayuda" style="margin-bottom:10px">Las últimas {{ semanas|length }} semanas (parámetro «Semanas del resumen por semana»). La cobertura dice
+cuántos días-sección tuvieron hoja: dos semanas con cobertura distinta no se comparan sin verla.</p>
+<div class="tabla"><table><thead><tr><th>Semana</th><th class="n">Días-sección con hoja</th><th class="n">Cajas</th><th class="n">Piezas</th>
+  <th class="n">Aves promedio</th><th class="n">% postura</th><th class="n">% línea</th><th class="n">% segunda</th></tr></thead><tbody>
+{% for s in semanas %}
+  <tr{% if s.es_la_consultada %} class="total"{% endif %}><td><a href="/cierre?semana={{ s.desde }}">{{ s.desde.strftime('%d/%m') }} – {{ s.hasta.strftime('%d/%m') }}</a></td>
+    <td class="n">{{ s.dias_seccion }} / {{ s.posibles }}</td><td class="n">{{ n1(s.cajas) }}</td><td class="n">{{ n0(s.piezas) }}</td>
+    <td class="n">{{ n0(s.aves_promedio) }}</td><td class="n"><b>{{ n2(s.pct) }}</b></td><td class="n">{{ n2(s.pct_linea) }}</td><td class="n">{{ n2(s.pct_segunda) }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+</section>
+
+{# ------------------------------------------------------------ mortalidad #}
+<section id="mortalidad" class="vista">
+<h2>Mortalidad de postura</h2>
+<p class="ayuda" style="margin-bottom:10px">Aves muertas por caseta y por día, como las trae la hoja. «Aves al inicio» es la existencia inicial del primer
+día con hoja de la semana; el % es la mortalidad de la semana sobre esas aves. La acumulada desde el alojamiento no sale porque la
+plataforma no tiene las hojas desde que entró cada parvada.</p>
+<div class="tabla"><table><thead><tr><th>Caseta</th><th class="n">Aves al inicio</th>
+  {% for d in dias %}<th class="n">{{ d.strftime('%a')[:2]|lower }} {{ d.day }}</th>{% endfor %}<th class="n">Total</th><th class="n">%</th></tr></thead><tbody>
+{% for s in mortalidad %}
+  <tr class="seccion"><td>{{ s.nombre }}</td><td class="n">{{ n0(s.total.aves_inicio) }}</td>
+    {% for d in dias %}<td class="n">{{ s.total.dias[d] }}</td>{% endfor %}<td class="n">{{ s.total.total }}</td><td class="n">{{ n2(s.total.pct) }}</td></tr>
+  {% for c in s.casetas %}
+  <tr><td><b>{{ c.parvada }}</b></td><td class="n">{{ n0(c.aves_inicio) }}</td>
+    {% for d in dias %}<td class="n">{% if d in c.dias %}{{ c.dias[d] if c.dias[d] is not none else '—' }}{% else %}<span class="ayuda">·</span>{% endif %}</td>{% endfor %}
+    <td class="n"><b>{{ c.total }}</b></td><td class="n">{{ n2(c.pct) }}</td></tr>
+  {% endfor %}
+{% endfor %}
+  <tr class="total"><td>Total (hojas que hay)</td><td class="n">{{ n0(mortalidad_total.aves_inicio) }}</td>
+    {% for d in dias %}<td class="n">{{ mortalidad_total.dias[d] }}</td>{% endfor %}<td class="n">{{ mortalidad_total.total }}</td><td class="n">{{ n2(mortalidad_total.pct) }}</td></tr>
+</tbody></table></div>
+</section>
+
+{# ------------------------------------------------------------ existencia #}
+<section id="existencia" class="vista">
+<h2>Existencia al cierre</h2>
+<p class="ayuda" style="margin-bottom:10px">La existencia final del último día con hoja de cada caseta en la semana, con su edad en semanas.</p>
+<div class="tabla"><table><thead><tr><th>Caseta</th><th>Raza</th><th class="n">Edad (sem)</th><th class="n">Existencia</th><th>Último día con hoja</th></tr></thead><tbody>
+{% for s in existencia %}
+  <tr class="seccion"><td colspan="3">{{ s.nombre }}</td><td class="n">{{ n0(s.total) }}</td><td></td></tr>
+  {% for c in s.casetas %}
+  <tr><td><b>{{ c.parvada }}</b></td><td class="ayuda">{{ razas.get(c.raza, c.raza) or 'sin raza' }}</td><td class="n">{{ c.edad if c.edad is not none else '—' }}</td>
+    <td class="n">{{ n0(c.aves) }}</td><td class="ayuda">{{ c.fecha.strftime('%d/%m/%Y') }}</td></tr>
+  {% endfor %}
+{% endfor %}
+  <tr class="total"><td colspan="3">Total (hojas que hay)</td><td class="n">{{ n0(existencia_total) }}</td><td></td></tr>
+</tbody></table></div>
+</section>
+</div>
+
+<p class="ayuda" style="margin-top:18px">Lo que el cierre en Excel trae y la plataforma no captura todavía: peso corporal del ave,
+peso del huevo por caseta, kilos de huevo y lo de crianza (otro formato de hoja). Para tenerlo habría que capturarlo, no se calcula.</p>
+
+<script>
+(function(){
+  const LS='avicola.cierre.vista', liga=[...document.querySelectorAll('#pestanas a')];
+  const vistas={}; liga.forEach(a=>vistas[a.dataset.vista]=document.getElementById(a.dataset.vista));
+  function muestra(v){ if(!vistas[v]) v='estandar';
+    liga.forEach(a=>a.classList.toggle('on',a.dataset.vista===v));
+    Object.entries(vistas).forEach(([k,el])=>el.style.display=(k===v?'':'none'));
+    try{ localStorage.setItem(LS,v); }catch(e){} }
+  liga.forEach(a=>a.addEventListener('click',e=>{ e.preventDefault(); muestra(a.dataset.vista); history.replaceState(null,'','#'+a.dataset.vista); }));
+  let v=(location.hash||'').slice(1); if(!v){ try{ v=localStorage.getItem(LS)||''; }catch(e){} }
+  muestra(v||'estandar');
+})();
+</script>
+{% endif %}
+{% endblock %}

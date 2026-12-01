@@ -1,12 +1,13 @@
 {% extends "base.html" %}{% block titulo %}{{ rep.reporte_id }}{% endblock %}{% block cuerpo %}
+{% set editable = puede_corregir and rep.estado != 'validado' %}
 {% if paso %}
 <p class="ayuda"><a href="/semana?semana={{ paso.dia }}">Semana</a> / <a href="/validacion?semana={{ paso.dia }}">Dudas</a> / <a href="/dia/{{ paso.dia }}">{{ paso.dia.strftime('%d/%m/%Y') }}</a> / cotejar</p>
 <div class="tarjeta" style="border-color:var(--acento);margin-bottom:18px">
   <b>Paso {{ paso.n or '?' }} de {{ paso.total }}</b> &middot;
   {{ paso.cotejados }} de {{ paso.total }} cotejados en este día.
-  <div class="ayuda" style="margin-top:6px">Compara la tabla contra la foto y corrige lo que haga
-  falta. Abajo, en «Qué revisar», están las celdas que el modelo no pudo leer o donde las dos
-  lecturas no coincidieron. Cuando quede bien, da OK: eso <b>no firma nada</b> todavía.</div>
+  <div class="ayuda" style="margin-top:6px">Corrige sobre la grilla con la foto a la mano. Las celdas marcadas
+  con un punto explican la duda al pasar el mouse o al pararte en ellas. Cuando quede bien, da OK: eso
+  <b>no firma nada</b> todavía.</div>
 </div>
 {% else %}
 <p class="ayuda"><a href="/validacion?semana={{ rep.fecha }}">Dudas</a> / {{ rep.reporte_id }}</p>
@@ -21,64 +22,60 @@
 <div class="rejilla">
 <div class="dato"><div class="t">Casetas</div><div class="n">{{ resumen.casetas }}</div></div>
 <div class="dato"><div class="t">Piezas</div><div class="n">{{ '{:,}'.format(resumen.piezas) }}</div></div>
-<div class="dato {% if validaciones|selectattr('nivel','equalto','error')|selectattr('resuelta','equalto',false)|list %}wa{% else %}ok{% endif %}">
-  <div class="t">Errores abiertos</div>
-  <div class="n">{{ validaciones|selectattr('nivel','equalto','error')|rejectattr('resuelta')|list|length }}</div></div>
+<div class="dato {% if dudas.abiertas %}wa{% else %}ok{% endif %}">
+  <div class="t">Dudas abiertas</div>
+  <div class="n">{{ dudas.abiertas }}</div></div>
 <div class="dato"><div class="t">Correcciones</div><div class="n">{{ correcciones|length }}</div></div>
 </div>
 
-<div class="doble">
-<div class="foto">
-  <div class="grupo" style="margin-top:0">Foto del reporte</div>
+{# F17: la lista de validaciones se fue. Cada duda vive en su celda; la foto, en una ventana
+   emergente que se mueve y se redimensiona, para que la grilla sea lo primero. #}
+<div class="barra-cotejo">
   {% if hay_imagen %}
-    <div class="marco" id="marco"><img id="foto" src="/imagen/{{ rep.reporte_id }}" alt="Reporte"></div>
-    <div class="controles">
-      <button type="button" class="sec mini" onclick="girar(-90)">&#8634; Girar</button>
-      <button type="button" class="sec mini" onclick="girar(90)">Girar &#8635;</button>
-      <button type="button" class="sec mini" onclick="zoom(0.2)">Acercar +</button>
-      <button type="button" class="sec mini" onclick="zoom(-0.2)">Alejar &minus;</button>
-      <button type="button" class="sec mini" onclick="reset()">Restablecer</button>
-    </div>
-    <p class="ayuda">Arrastra la imagen para moverla.</p>
+    <button type="button" class="sec mini" id="btnfoto" onclick="foto.alternar()">Ver la foto <span class="ayuda" style="margin:0;display:inline">Alt+F</span></button>
   {% else %}
-    <div class="tarjeta"><p class="ayuda" style="margin:0">
-      Todavía no hay imagen guardada para este reporte. Cuando el receptor de WhatsApp
-      esté conectado, la foto aparecerá aquí junto a la captura.<br><br>
-      Archivo de origen: <code>{{ rep.archivo_origen }}</code></p></div>
+    <button type="button" class="sec mini" disabled>Ver la foto</button>
+    <span class="ayuda" style="margin:0">No hay foto guardada de esta hoja: la captura viene de <code>{{ rep.archivo_origen }}</code>.</span>
   {% endif %}
+  {% if dudas.abiertas %}<button type="button" class="sec mini" onclick="siguienteDuda()">Ir a la siguiente duda <span class="ayuda" style="margin:0;display:inline">Alt+D</span></button>{% endif %}
+  {% if editable %}<button class="mini" form="frmceldas">Guardar y recalcular <span style="font-weight:400;opacity:.8">Ctrl+Enter</span></button>{% endif %}
+  <div class="conteo">
+    {% if dudas.conteo.error %}<span><b class="er">{{ dudas.conteo.error }}</b> error(es)</span>{% endif %}
+    {% if dudas.conteo.ilegible %}<span><b class="er">{{ dudas.conteo.ilegible }}</b> ilegible(s)</span>{% endif %}
+    {% if dudas.conteo.warn %}<span><b class="wa">{{ dudas.conteo.warn }}</b> aviso(s)</span>{% endif %}
+    {% if dudas.conteo.no_verificable %}<span><b>{{ dudas.conteo.no_verificable }}</b> sin poder comprobar</span>{% endif %}
+    {% if not dudas.abiertas %}<span class="eti ok">sin dudas abiertas</span>{% endif %}
+  </div>
 </div>
 
-<div class="datos">
-  <div class="grupo" style="margin-top:0">Validaciones</div>
-  <div class="tabla"><table><tbody>
-  {% for v in validaciones %}<tr>
-    <td style="width:52px"><code>{{ v.regla }}</code></td>
-    <td style="width:96px">{% if v.nivel=='error' %}<span class="eti er">error</span>
-      {% elif v.nivel=='warn' %}<span class="eti wa">aviso</span>
-      {% elif v.nivel=='no_verificable' %}<span class="eti gr">no verif.</span>
-      {% else %}<span class="eti ok">ok</span>{% endif %}</td>
-    <td><b>{{ v.entidad }}</b> &mdash; {{ v.mensaje }}
-      {% if v.valor_esperado is not none %}<div class="ayuda">esperado <code>{{ v.valor_esperado }}</code>
-        &middot; hallado <code>{{ v.valor_hallado }}</code></div>{% endif %}
-      {% if v.resuelta %}<div class="ayuda">resuelta por {{ v.resuelta_por }}</div>{% endif %}</td>
-  </tr>{% endfor %}
-  </tbody></table></div>
-</div>
-</div>
+{% for d in dudas.general %}
+<div class="nota-bloque {% if d.nivel=='error' %}er{% endif %}"><code>{{ d.regla }}</code> <b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }}
+  {% if d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
+  {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
+{% endfor %}
 
-{% if puede_corregir and rep.estado != 'validado' %}
+{% if editable %}
 <form method="post" action="/validacion/{{ rep.reporte_id }}/celdas" id="frmceldas">
 {% endif %}
 <p class="ayuda">Una celda vacía en el papel cuenta como <b>0</b>. <span class="eti er">ilegible</span>
-es una celda con algo escrito que la lectura no pudo leer: escribe lo que dice la foto y guarda.</p>
+es una celda con algo escrito que la lectura no pudo leer: escribe lo que dice la foto y guarda.
+Un punto <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--cr)"></span> rojo es un error o una celda ilegible;
+<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--wa)"></span> ámbar, un aviso;
+<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint)"></span> gris, algo que no se pudo comprobar.</p>
 {% for clave, b in bloques.items() %}
   <div class="grupo">{{ b.titulo }}</div>
+  {% for d in dudas.bloque.get(clave, []) %}
+  <div class="nota-bloque {% if d.nivel=='error' %}er{% endif %}"><code>{{ d.regla }}</code> <b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }}
+    {% if d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
+    {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
+  {% endfor %}
   <div class="tabla"><table><thead><tr><th>Renglón</th>
     {% for c in b.cols %}<th>{{ c[1] }}</th>{% endfor %}</tr></thead><tbody>
-  {% for f in b.filas %}<tr>
-    <td><b>{{ f.etiqueta or '—' }}</b></td>
-    {% for c in b.cols %}
-    <td>{% if puede_corregir and rep.estado != 'validado' %}
+  {% for f in b.filas %}{% set kf = clave ~ '|' ~ f.fila %}{% set df = dudas.fila.get(kf) %}
+  <tr{% if df %} class="duda-fila {{ dudas.clase[kf] }}"{% endif %}>
+    <td{% if df %} class="duda {{ dudas.clase[kf] }}" tabindex="0" data-dudas='{{ df|tojson }}'{% endif %}><b>{{ f.etiqueta or '—' }}</b></td>
+    {% for c in b.cols %}{% set k = kf ~ '|' ~ c[0] %}{% set dc = dudas.celda.get(k) %}
+    <td{% if dc %} class="duda {{ dudas.clase[k] }}" data-dudas='{{ dc|tojson }}'{% if not editable %} tabindex="0"{% endif %}{% endif %}>{% if editable %}
       {% set cero = clave == 'produccion' and c[0] != 'pct_prod' %}
       <input name="c|{{ clave }}|{{ f.fila }}|{{ c[0] }}" value="{{ f[c[0]] if f[c[0]] is not none else '' }}"
         class="celda {% if f[c[0]] == '?' %}nulo{% endif %}" form="frmceldas"
@@ -92,7 +89,7 @@ es una celda con algo escrito que la lectura no pudo leer: escribe lo que dice l
   </tbody></table></div>
 {% endfor %}
 
-{% if puede_corregir and rep.estado != 'validado' %}
+{% if editable %}
   <div class="tarjeta">
     <div class="campo"><label>Motivo de las correcciones</label>
       <input name="motivo" form="frmceldas" placeholder="Se releyó contra el papel" value=""></div>
@@ -168,26 +165,102 @@ es una celda con algo escrito que la lectura no pudo leer: escribe lo que dice l
 <td class="ayuda">{{ c.corregido_por }}</td><td class="ayuda">{{ c.motivo }}</td>
 </tr>{% endfor %}</tbody></table></div>{% endif %}
 
+{% if hay_imagen %}
+<div id="pf" class="emergente oculta" role="dialog" aria-label="Foto de la hoja">
+  <div class="cabeza" id="pfcabeza"><b>Foto &middot; {{ rep.reporte_id }}</b>
+    <button type="button" class="sec mini" onclick="foto.girar(-90)" title="Girar a la izquierda">&#8634;</button>
+    <button type="button" class="sec mini" onclick="foto.girar(90)" title="Girar a la derecha">&#8635;</button>
+    <button type="button" class="sec mini" onclick="foto.zoom(0.2)" title="Acercar">+</button>
+    <button type="button" class="sec mini" onclick="foto.zoom(-0.2)" title="Alejar">&minus;</button>
+    <button type="button" class="sec mini" onclick="foto.reset()">Ajustar</button>
+    <a class="boton sec mini" href="/imagen/{{ rep.reporte_id }}" target="_blank" rel="noopener" title="Abrir la foto en otra ventana, por ejemplo en otro monitor">Otra ventana</a>
+    <button type="button" class="sec mini" onclick="foto.cerrar()" aria-label="Cerrar la foto">&times;</button>
+  </div>
+  <div class="marco" id="marco"><img id="foto" src="/imagen/{{ rep.reporte_id }}" alt="Foto de la hoja"></div>
+  <div class="pie">Arrastra la foto para moverla y usa la rueda para acercar. La ventana se mueve desde su barra y
+  cambia de tamaño desde la esquina; se queda donde la dejes.</div>
+</div>
+{% endif %}
+<div id="globo" role="tooltip"></div>
+
 <script>
-let g=0,z=1,x=0,y=0,arr=false,x0=0,y0=0;
-const im=document.getElementById('foto');
-function pinta(){ if(im) im.style.transform=`translate(${x}px,${y}px) rotate(${g}deg) scale(${z})`; }
-function girar(d){ g=(g+d)%360; pinta(); }
-function zoom(d){ z=Math.min(6,Math.max(0.2,z+d)); pinta(); }
-function reset(){ g=0;z=1;x=0;y=0; pinta(); }
-if(im){
-  im.addEventListener('mousedown',e=>{arr=true;x0=e.clientX-x;y0=e.clientY-y;e.preventDefault();});
-  window.addEventListener('mousemove',e=>{if(arr){x=e.clientX-x0;y=e.clientY-y0;pinta();}});
-  window.addEventListener('mouseup',()=>arr=false);
-  document.getElementById('marco').addEventListener('wheel',e=>{
-    e.preventDefault(); zoom(e.deltaY<0?0.15:-0.15); },{passive:false});
+// ---- la foto, en una ventana emergente que se mueve y recuerda dónde quedó (F17)
+const foto=(function(){
+  const pf=document.getElementById('pf'), im=document.getElementById('foto'), cab=document.getElementById('pfcabeza');
+  const nada=()=>{};
+  if(!pf||!im) return {abrir:nada,cerrar:nada,alternar:nada,girar:nada,zoom:nada,reset:nada};
+  const LS='avicola.foto.emergente';
+  let g=0,z=1,x=0,y=0,arr=false,x0=0,y0=0,mv=false,mx=0,my=0;
+  function pinta(){ im.style.transform=`translate(${x}px,${y}px) rotate(${g}deg) scale(${z})`; }
+  function guarda(){ try{ localStorage.setItem(LS, JSON.stringify({abierta:!pf.classList.contains('oculta'),
+    left:pf.style.left, top:pf.style.top, width:pf.style.width, height:pf.style.height})); }catch(e){} }
+  function abrir(){ pf.classList.remove('oculta'); guarda(); }
+  function cerrar(){ pf.classList.add('oculta'); guarda(); }
+  function alternar(){ pf.classList.contains('oculta') ? abrir() : cerrar(); }
+  function girar(d){ g=(g+d)%360; pinta(); }
+  function zoom(d){ z=Math.min(6,Math.max(0.2,z+d)); pinta(); }
+  function reset(){ g=0;z=1;x=0;y=0; pinta(); }
+  let est=null; try{ est=JSON.parse(localStorage.getItem(LS)||'null'); }catch(e){}
+  if(est&&est.left){ pf.style.left=est.left; pf.style.top=est.top; if(est.width) pf.style.width=est.width; if(est.height) pf.style.height=est.height; }
+  else { pf.style.left=Math.max(8,window.innerWidth-590)+'px'; pf.style.top='110px'; }
+  // En pantalla ancha abre sola la primera vez: cotejar es comparar contra la foto.
+  if((est&&est.abierta)||(!est&&window.innerWidth>1100)) abrir();
+  cab.addEventListener('mousedown',e=>{ if(e.target.closest('button,a')) return;
+    mv=true; mx=e.clientX-pf.offsetLeft; my=e.clientY-pf.offsetTop; e.preventDefault(); });
+  window.addEventListener('mousemove',e=>{ if(mv){ pf.style.left=Math.max(0,e.clientX-mx)+'px'; pf.style.top=Math.max(0,e.clientY-my)+'px'; }
+    if(arr){ x=e.clientX-x0; y=e.clientY-y0; pinta(); } });
+  window.addEventListener('mouseup',()=>{ if(mv){ mv=false; guarda(); } arr=false; });
+  if(window.ResizeObserver) new ResizeObserver(()=>guarda()).observe(pf);
+  im.addEventListener('mousedown',e=>{ arr=true; x0=e.clientX-x; y0=e.clientY-y; e.preventDefault(); });
+  document.getElementById('marco').addEventListener('wheel',e=>{ e.preventDefault(); zoom(e.deltaY<0?0.15:-0.15); },{passive:false});
+  return {abrir,cerrar,alternar,girar,zoom,reset};
+})();
+
+// ---- el globo: qué pasa y qué hacer, al pasar el mouse o al pararse en la celda
+const globo=document.getElementById('globo');
+let tGlobo=null;
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function etiqueta(n){ return n==='error'?'<span class="eti er">error</span>':n==='ilegible'?'<span class="eti er">ilegible</span>'
+  :n==='warn'?'<span class="eti wa">aviso</span>':'<span class="eti gr">sin comprobar</span>'; }
+function pintaGlobo(td){
+  let lista=[]; try{ lista=JSON.parse(td.dataset.dudas||'[]'); }catch(e){}
+  if(!lista.length) return;
+  globo.innerHTML=lista.map(d=>{
+    let h='<div class="d">'+etiqueta(d.nivel)+'<code>'+esc(d.regla)+'</code> '+esc(d.mensaje);
+    if(d.esperado!=null) h+='<div class="ev">esperado <code>'+esc(d.esperado)+'</code> &middot; hallado <code>'+esc(d.hallado)+'</code></div>';
+    if(d.que_hacer) h+='<div class="q"><b>Qué hacer:</b> '+esc(d.que_hacer)+'</div>';
+    return h+'</div>';
+  }).join('')+'<div class="pie">Corrige y guarda: se recalcula, y la marca se va si ya cuadra.</div>';
+  globo.classList.add('visible');
+  const r=td.getBoundingClientRect(), w=globo.offsetWidth;
+  let left=window.scrollX+r.left; if(left+w>window.scrollX+window.innerWidth-8) left=Math.max(8,window.scrollX+window.innerWidth-w-8);
+  globo.style.left=left+'px'; globo.style.top=(window.scrollY+r.bottom+6)+'px';
 }
-// Enter en una celda salta a la siguiente
+function esconde(){ tGlobo=setTimeout(()=>globo.classList.remove('visible'),180); }
+document.querySelectorAll('td.duda').forEach(td=>{
+  td.addEventListener('mouseenter',()=>{ clearTimeout(tGlobo); pintaGlobo(td); });
+  td.addEventListener('mouseleave',esconde);
+  td.addEventListener('focusin',()=>{ clearTimeout(tGlobo); pintaGlobo(td); });
+  td.addEventListener('focusout',esconde);
+});
+globo.addEventListener('mouseenter',()=>clearTimeout(tGlobo));
+globo.addEventListener('mouseleave',()=>globo.classList.remove('visible'));
+
+// ---- siguiente duda, Enter salta de celda, atajos
+function siguienteDuda(){
+  const celdas=[...document.querySelectorAll('td.duda')]; if(!celdas.length) return;
+  const i=celdas.findIndex(td=>td.contains(document.activeElement));
+  const td=celdas[(i+1)%celdas.length], inp=td.querySelector('input');
+  (inp||td).focus(); td.scrollIntoView({block:'center'}); pintaGlobo(td);
+}
 document.querySelectorAll('input.celda').forEach((el,i,todas)=>{
-  el.addEventListener('keydown',e=>{
-    if(e.key==='Enter'){ e.preventDefault(); (todas[i+1]||todas[0]).focus(); }
-  });
+  el.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.ctrlKey){ e.preventDefault(); (todas[i+1]||todas[0]).focus(); } });
   el.addEventListener('input',()=>el.classList.add('tocada'));
+});
+document.addEventListener('keydown',e=>{
+  if(e.altKey&&(e.key==='d'||e.key==='D')){ e.preventDefault(); siguienteDuda(); }
+  if(e.altKey&&(e.key==='f'||e.key==='F')){ e.preventDefault(); foto.alternar(); }
+  if(e.ctrlKey&&e.key==='Enter'){ const f=document.getElementById('frmceldas'); if(f){ e.preventDefault(); f.requestSubmit(); } }
 });
 </script>
 {% endblock %}

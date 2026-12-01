@@ -282,7 +282,8 @@ def test_dictamen_desconocido_se_rechaza():
 def test_sin_imagen_lo_dice_en_vez_de_romper():
     c, _ = entrar("pr_oper")
     html = c.get(f"/validacion/{REP}").text
-    assert "Todavía no hay imagen" in html or "hay imagen" in html
+    # F17: la foto vive en una emergente; sin foto, el botón apagado dice por qué
+    assert "No hay foto guardada" in html or "hay imagen" in html
 
 
 def test_pedir_una_imagen_que_no_existe_da_404():
