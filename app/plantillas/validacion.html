@@ -49,7 +49,7 @@
 </div>
 
 {% for d in dudas.general %}
-<div class="nota-bloque {% if d.nivel=='error' %}er{% endif %}"><code>{{ d.regla }}</code> <b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }}
+<div class="nota-bloque {% if d.nivel=='error' %}er{% endif %}"><b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
   {% if d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
   {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
 {% endfor %}
@@ -66,7 +66,7 @@ Un punto <span style="display:inline-block;width:8px;height:8px;border-radius:50
 {% for clave, b in bloques.items() %}
   <div class="grupo">{{ b.titulo }}</div>
   {% for d in dudas.bloque.get(clave, []) %}
-  <div class="nota-bloque {% if d.nivel=='error' %}er{% endif %}"><code>{{ d.regla }}</code> <b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }}
+  <div class="nota-bloque {% if d.nivel=='error' %}er{% endif %}"><b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
     {% if d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
     {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
   {% endfor %}
@@ -156,11 +156,11 @@ Un punto <span style="display:inline-block;width:8px;height:8px;border-radius:50
 
 {% if correcciones %}
 <div class="grupo">Correcciones</div>
-<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Renglón</th><th>Campo</th>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Caseta / envase</th><th>Campo</th>
 <th>Antes</th><th>Después</th><th>Quién</th><th>Motivo</th></tr></thead><tbody>
 {% for c in correcciones %}<tr>
 <td class="ayuda">{{ c.corregido_en.strftime('%d/%m %H:%M') }}</td>
-<td class="ayuda">{{ c.llave.split('|')[1] }}</td><td>{{ titulos_tabla.get(c.tabla, '') }} · <b>{{ etiquetas_campo.get(c.campo, c.campo) }}</b></td>
+<td><b>{{ etiqueta_fila.get(c.tabla ~ '|' ~ c.llave.split('|')[1], c.llave.split('|')[1]) }}</b></td><td>{{ titulos_tabla.get(c.tabla, '') }} · <b>{{ etiquetas_campo.get(c.campo, c.campo) }}</b></td>
 <td class="ayuda">{{ c.valor_anterior if c.valor_anterior is not none else 'vacío' }}</td>
 <td><b>{{ c.valor_nuevo if c.valor_nuevo is not none else 'vacío' }}</b></td>
 <td class="ayuda">{{ c.corregido_por }}</td><td class="ayuda">{{ c.motivo }}</td>
@@ -209,7 +209,7 @@ const foto=(function(){
   else {
     const borde=(window.innerWidth+1180)/2, libre=window.innerWidth-borde-16;
     if(libre>=320){ pf.style.width=Math.min(560,libre)+'px'; pf.style.left=(borde+8)+'px'; pf.style.top='110px'; }
-    else { pf.style.left=Math.max(8,window.innerWidth-576)+'px'; pf.style.top=Math.max(8,window.innerHeight-536)+'px'; }
+    else { pf.style.width='480px'; pf.style.height='400px'; pf.style.left=Math.max(8,window.innerWidth-496)+'px'; pf.style.top=Math.max(8,window.innerHeight-416)+'px'; }
   }
   // En pantalla ancha abre sola la primera vez: cotejar es comparar contra la foto.
   if((est&&est.abierta)||(!est&&window.innerWidth>1100)) abrir();

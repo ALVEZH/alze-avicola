@@ -446,6 +446,8 @@ def libro_cierre(datos, rango):
 
     periodo = f"Semana del {rango['desde']} al {rango['hasta']}"
     estados = datos["estados"]
+    razas = datos.get("razas") or {}
+    fecha_txt = lambda d: d.strftime("%d/%m/%Y") if d else ""          # noqa: E731
 
     # ------------------------------------------------------- contra el estándar
     ws = hoja("Contra estándar",
@@ -457,11 +459,12 @@ def libro_cierre(datos, rango):
     fila = 5
     for s in datos["estandar"]:
         for c in s["casetas"]:
-            valores = [s["nombre"], c["parvada"], c["raza"], c["edad"], c["std"]]
+            valores = [s["nombre"], c["parvada"], razas.get(c["raza"], c["raza"]), c["edad"], c["std"]]
             for d in dias:
                 x = c["dias"].get(d) or {}
-                valores += [x.get("pct"), x.get("faltante")]
-            valores += [c["pct"], c["faltante"], estados.get(c["estado"], c["estado"])]
+                valores += [f"¿? {x.get('pct')}" if x.get("dudosa") else x.get("pct"), x.get("faltante")]
+            valores += [c["pct"], c["faltante"], estados.get(c["estado"], c["estado"])
+                        + (f" (sin {c['dudosas']} día(s) dudoso(s))" if c.get("dudosas") else "")]
             renglon(ws, fila, valores)
             fila += 1
         t = s["total"]
@@ -481,13 +484,14 @@ def libro_cierre(datos, rango):
     ws = hoja("Producción por día",
               f"{periodo} · cajas = piezas ÷ {datos['parametros']['por_caja']} "
               f"(EXTRA ÷ {datos['parametros']['por_extra']}). % de línea = bueno + B1 + extra",
-              ["Día", "Secciones con hoja", "Cajas", "Piezas", "Aves", "% postura"]
-              + [x for _, n in tipos for x in (f"{n} cajas", f"{n} %")]
+              ["Día", "Secciones con hoja", "Cajas", "Piezas", "Casetas con hoja", "Aves", "Casetas con aves",
+               "% postura (sobre casetas con aves)"]
+              + [x for _, n in tipos for x in (f"{n} cajas", f"{n} % (sobre lo desglosado)")]
               + ["Sin desglosar cajas", "% desglosado", "% línea (sobre lo desglosado)", "% segunda (sobre lo desglosado)"])
     fila = 5
     for p in datos["produccion"] + [datos["produccion_total"]]:
         valores = [etiqueta(p["fecha"]) if p["fecha"] else "TOTAL", p["con_hoja"], p["cajas"],
-                   p["piezas"], p["aves"], p["pct"]]
+                   p["piezas"], p.get("casetas"), p["aves"], p.get("casetas_con_aves"), p["pct"]]
         for k, _ in tipos:
             valores += [p["tipos"].get(k), p["tipos_pct"].get(k)]
         valores += [p["sin_desglosar"], p["pct_desglosado"], p["pct_linea"], p["pct_segunda"]]
@@ -510,7 +514,8 @@ def libro_cierre(datos, rango):
               f"Una celda marcada «alta» pasa de {datos['parametros']['mort_max']:g} % de las aves del día "
               f"(tablero.alerta_mortalidad_pct): puede ser una despoblación escrita como mortalidad; ver la hoja",
               ["Sección", "Caseta", "Aves al inicio"] + [etiqueta(d) for d in dias]
-              + ["Total", "%", "Celdas altas", "Total sin las altas", "% sin las altas"])
+              + ["Total", "% (sobre casetas con aves)", "Celdas altas", "Total sin las altas", "% sin las altas",
+                 "Casetas con aves / con hoja"])
     fila = 5
 
     def celda_m(c, d):
@@ -521,16 +526,19 @@ def libro_cierre(datos, rango):
 
     for s in datos["mortalidad"]:
         for c in s["casetas"]:
-            renglon(ws, fila, [s["nombre"], c["parvada"], c["aves_inicio"]] + [celda_m(c, d) for d in dias]
-                    + [c["total"], c["pct"], c["altas"], c["total_sin_altas"], c["pct_sin_altas"]])
+            renglon(ws, fila, [s["nombre"], c["parvada"], "aves ilegibles" if c.get("sin_aves") else c["aves_inicio"]]
+                    + [celda_m(c, d) for d in dias]
+                    + [c["total"], c["pct"], c["altas"], c["total_sin_altas"], c["pct_sin_altas"], ""])
             fila += 1
         t = s["total"]
         renglon(ws, fila, [s["nombre"], "TOTAL", t["aves_inicio"]] + [t["dias"][d] for d in dias]
-                + [t["total"], t["pct"], t["altas"], t["total_sin_altas"], t["pct_sin_altas"]], fuerte=True)
+                + [t["total"], t["pct"], t["altas"], t["total_sin_altas"], t["pct_sin_altas"],
+                   f"{t['casetas_con_aves']} / {t['casetas']}"], fuerte=True)
         fila += 1
     t = datos["mortalidad_total"]
     renglon(ws, fila, ["TOTAL", "", t["aves_inicio"]] + [t["dias"][d] for d in dias]
-            + [t["total"], t["pct"], t["altas"], t["total_sin_altas"], t["pct_sin_altas"]], fuerte=True)
+            + [t["total"], t["pct"], t["altas"], t["total_sin_altas"], t["pct_sin_altas"],
+               f"{t['casetas_con_aves']} / {t['casetas']}"], fuerte=True)
 
     # ------------------------------------------------------- existencia
     ws = hoja("Existencia", f"{periodo} · la existencia final del último día con dato de cada caseta; "
@@ -539,8 +547,8 @@ def libro_cierre(datos, rango):
     fila = 5
     for s in datos["existencia"]:
         for c in s["casetas"]:
-            renglon(ws, fila, [s["nombre"], c["parvada"], c["raza"], c["edad"], c["aves"],
-                               c["fecha"] if c["aves"] is not None else "sin dato", ""])
+            renglon(ws, fila, [s["nombre"], c["parvada"], razas.get(c["raza"], c["raza"]), c["edad"], c["aves"],
+                               fecha_txt(c["fecha"]) if c["aves"] is not None else "sin dato", ""])
             fila += 1
         renglon(ws, fila, [s["nombre"], "TOTAL", "", "", s["total"], "", s["sin_dato"]], fuerte=True)
         fila += 1
@@ -557,8 +565,12 @@ def libro_cierre(datos, rango):
         ("Un día sin hoja no es un día sin producción: es una foto que no llegó o no se pudo leer.", False),
         ("Sin hoja: " + ("; ".join(f"{x['nombre']} ({'toda la semana' if x['toda'] else ', '.join(d.strftime('%d/%m') for d in x['dias'])})"
                                    for x in datos.get("faltan", [])) or "ninguna sección"), False),
-        ("Renglones leídos sin parvada en el censo (no entran a ninguna tabla): "
-         + ("; ".join(f"{x['unidad_id']} caseta {x['etiqueta']} ({x['n']} días)" for x in datos.get("sin_parvada", [])) or "ninguno"), False),
+        ("Casetas que no están en el censo (sus renglones no entran): "
+         + ("; ".join(f"{x['unidad_id']} caseta {x['etiqueta']} ({x['hojas']} hojas)" for x in datos.get("sin_parvada_censo", [])) or "ninguna"), False),
+        ("Renglones con la etiqueta de caseta ilegible (se corrigen en Dudas): "
+         + ("; ".join(f"{x['unidad_id']}: {x['renglones']} renglones en {x['hojas']} hojas" for x in datos.get("sin_parvada_ilegible", [])) or "ninguno"), False),
+        (f"Una celda ¿? en Contra estándar es un % de postura por encima de {datos['parametros'].get('postura_max', 0):g} % "
+         "(cierre.postura_maxima_pct, PROPUESTO): no entra a la semana ni decide el estado.", False),
         ("", False),
         ("Lo que la hoja diaria NO captura y por eso no está aquí: kilos y peso promedio del huevo,", False),
         ("peso corporal del ave, peso del huevo por caseta, y todo lo de crianza (otro formato de hoja).", False),

@@ -260,6 +260,32 @@ def test_linea_y_segunda_sobre_lo_desglosado_y_lo_que_falta_se_nombra():
     assert ex[0]["casetas"][0]["aves"] is None and ex[0]["total"] is None and et == {"aves": 0, "sin_dato": 1}
 
 
+def test_una_postura_imposible_es_dudosa_y_no_decide_el_estado():
+    """S03 caseta 2 el 20-nov-2026: 482 % por una hoja mal leída (crítica, 2.ª vuelta, B2)."""
+    d1, d2 = date(2026, 11, 19), date(2026, 11, 20)
+    u = [_fila(d1, "S03", "2", 29000, 36000, 85), _fila(d2, "S03", "2", 17280, 3584, 85)]   # 482 %
+    s, t = cierre.contra_estandar(u, [d1, d2], 360, 5, {}, postura_max=100)
+    c = s[0]["casetas"][0]
+    assert c["dias"][d2]["dudosa"] is True and c["dias"][d2]["estado"] == "sin_referencia"
+    assert c["dudosas"] == 1 and c["pct"] == round(29000 / 36000 * 100, 2), "la semana va sin el día dudoso"
+    assert c["estado"] == "por_debajo" and t["dudosas"] == 1
+    s0, _ = cierre.contra_estandar(u, [d1, d2], 360, 5, {}, postura_max=0)
+    assert s0[0]["casetas"][0]["dias"][d2]["dudosa"] is False, "con el parámetro en 0 no se marca nada"
+
+
+def test_numerador_y_denominador_sobre_las_mismas_casetas():
+    """Producción y mortalidad: la fila dice de cuántas casetas es cada cifra (crítica, 2.ª vuelta, B1)."""
+    d = date(2026, 11, 20)
+    u = [_fila(d, "S01", "1", 30000, 36000, 90, mort=10), _fila(d, "S11", "1", 90000, None, None, mort=33, ex_inicial=None)]
+    prod, _ = cierre.produccion_por_dia(u, [d], 360, 240)
+    p = prod[0]
+    assert p["piezas"] == 120000 and p["aves"] == 36000 and p["casetas"] == 2 and p["casetas_con_aves"] == 1
+    assert p["pct"] == round(30000 / 36000 * 100, 2), "el % va sobre la caseta que trae las dos cifras"
+    mort, mt = cierre.mortalidad(u, [d], {}, mort_max_pct=5)
+    assert mt["total"] == 43 and mt["aves_inicio"] == 36010 and mt["casetas"] == 2 and mt["casetas_con_aves"] == 1
+    assert mt["pct"] == round(10 / 36010 * 100, 2), "la caseta sin aves lista sus muertas pero no entra al %"
+
+
 def test_el_cierre_cuadra_con_el_universo_de_la_base():
     """Las cifras de la pantalla son las de alze.v_universo: se suma por SQL y por cierre.py."""
     d1, d2 = date(2026, 11, 16), date(2026, 11, 22)

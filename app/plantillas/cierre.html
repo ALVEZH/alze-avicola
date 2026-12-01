@@ -3,6 +3,7 @@
 {% macro n1(x) %}{% if x is none %}—{% else %}{{ '{:,.1f}'.format(x) }}{% endif %}{% endmacro %}
 {% macro n2(x) %}{% if x is none %}—{% else %}{{ '{:,.2f}'.format(x) }}{% endif %}{% endmacro %}
 {% macro estado(e) %}<span class="leyenda-estado est-{{ e }}">{{ estados.get(e, e) }}</span>{% endmacro %}
+{% macro de_casetas(n, m) %}{% if n != m %}<div class="ayuda" style="margin:0">de {{ n }} de {{ m }} casetas</div>{% endif %}{% endmacro %}
 {% macro sin_hoja_filas(colspan) %}{% for x in sin_hoja_toda %}<tr class="seccion"><td colspan="{{ colspan }}">{{ x.nombre }} <span class="eti gr">sin hoja en toda la semana</span></td></tr>{% endfor %}{% endmacro %}
 <p class="ayuda"><a href="/semana?semana={{ rango.desde }}">Semana</a> / Cierre de semana</p>
 <h1>Cierre de semana</h1>
@@ -32,9 +33,12 @@ leídas y comparado contra el estándar de la raza. Lo que no está firmado es p
 día sin producción: es una foto que no llegó o no se pudo leer. Los totales son de las hojas que sí hay.
 {% if faltan %}<div style="margin-top:6px"><b>Sin hoja:</b>
 {% for x in faltan %}{{ x.nombre }} ({% if x.toda %}toda la semana{% else %}{% for d in x.dias %}{{ dia_corto[d] }} {{ d.day }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}){% if not loop.last %} · {% endif %}{% endfor %}.</div>{% endif %}
-{% if sin_parvada %}<div style="margin-top:6px"><b>Renglones leídos que no entran a ninguna tabla</b> porque su caseta no está en el censo de parvadas:
-{% for x in sin_parvada %}{{ x.unidad_id }} caseta {{ x.etiqueta }} ({{ x.n }} día{{ 's' if x.n != 1 else '' }}){% if not loop.last %} · {% endif %}{% endfor %}.
-Se dan de alta en <a href="/catalogos/parvadas">Catálogos → Parvadas</a> y entran solos al volver a normalizar.</div>{% endif %}
+{% if sin_parvada_ilegible %}<div style="margin-top:6px"><b>Renglones con la etiqueta de caseta ilegible</b> (no entran a ninguna tabla):
+{% for x in sin_parvada_ilegible %}{{ x.unidad_id }}: {{ x.renglones }} renglón{{ 'es' if x.renglones != 1 else '' }} en {{ x.hojas }} hoja{{ 's' if x.hojas != 1 else '' }}{% if not loop.last %} · {% endif %}{% endfor %}.
+Se corrige la etiqueta en <a href="/validacion?semana={{ rango.desde }}">Dudas</a>.</div>{% endif %}
+{% if sin_parvada_censo %}<div style="margin-top:6px"><b>Casetas que no están en el censo de parvadas</b> (sus renglones no entran a ninguna tabla):
+{% for x in sin_parvada_censo %}{{ x.unidad_id }} caseta {{ x.etiqueta }} ({{ x.hojas }} hoja{{ 's' if x.hojas != 1 else '' }}){% if not loop.last %} · {% endif %}{% endfor %}.
+Se dan de alta en <a href="/catalogos/parvadas">Catálogos → Parvadas</a> y entran solas al volver a normalizar.</div>{% endif %}
 </div>
 {% if not hay_estandar %}<div class="aviso w">No hay curvas de estándar cargadas: la comparación sale «sin referencia».
 Se cargan en <a href="/catalogos/estandares">Catálogos → Curvas de estándar</a>.</div>{% endif %}
@@ -67,6 +71,8 @@ contra lo que daría el estándar de la raza a esa edad con las aves del día. E
 {{ estado('en_linea') }} hasta {{ '{:g}'.format(parametros.banda) }} puntos por debajo (parámetro «Banda amarilla del semáforo») ·
 {{ estado('por_debajo') }} más abajo ·
 {{ estado('sin_referencia') }} la parvada no tiene raza confirmada o la curva no tiene esa semana.
+Una celda <span class="eti er">¿?</span> es un % por encima del {{ '{:g}'.format(parametros.postura_max) }} % (parámetro «Postura diaria máxima verosímil»): viene de una hoja mal leída,
+se revisa en Dudas y <b>no entra</b> a la semana ni decide el estado.
 {% if estandar_total.sin_raza %}<b>{{ estandar_total.sin_raza }} caseta{{ 's' if estandar_total.sin_raza != 1 else '' }} sin raza confirmada</b>: se confirma en
 <a href="/catalogos/parvadas">Catálogos → Parvadas</a>.{% endif %}</p>
 <div class="tabla"><table><thead><tr><th>Caseta</th><th>Raza</th><th class="n">Edad</th><th class="n">% STD</th>
@@ -74,19 +80,19 @@ contra lo que daría el estándar de la raza a esa edad con las aves del día. E
   <th class="n">% semana</th><th class="n">Faltante cajas</th><th>Estado</th></tr></thead><tbody>
 {% for s in estandar %}
   <tr class="seccion"><td colspan="4">{{ s.nombre }}</td>
-    {% for d in dias %}{% set x = s.total.dias[d] %}<td class="n">{{ n2(x.pct) }}{% if x.faltante %}<div class="ayuda" style="margin:0">−{{ n1(x.faltante) }} cj</div>{% endif %}</td>{% endfor %}
-    <td class="n">{{ n2(s.total.pct) }}<div class="ayuda" style="margin:0">std {{ n2(s.total.std) }}</div></td>
+    {% for d in dias %}{% set x = s.total.dias[d] %}<td class="n">{{ n2(x.pct) }}{% if x.faltante %}<div class="ayuda" style="margin:0">−{{ n1(x.faltante) }} cj</div>{% endif %}{% if x.dudosas %}<div class="ayuda" style="margin:0">sin {{ x.dudosas }} celda{{ 's' if x.dudosas != 1 else '' }} ¿?</div>{% endif %}</td>{% endfor %}
+    <td class="n">{{ n2(s.total.pct) }}<div class="ayuda" style="margin:0">std {{ n2(s.total.std) }}</div>{% if s.total.dudosas %}<div class="ayuda" style="margin:0">sin {{ s.total.dudosas }} celda{{ 's' if s.total.dudosas != 1 else '' }} ¿?</div>{% endif %}</td>
     <td class="n">{{ n1(s.total.faltante) }}</td><td>{{ estado(s.total.estado) }}</td></tr>
   {% for c in s.casetas %}
   <tr><td><b>{{ c.parvada }}</b></td><td class="ayuda">{{ razas.get(c.raza, c.raza) or 'sin raza' }}</td>
     <td class="n">{{ c.edad if c.edad is not none else '—' }}</td><td class="n">{{ n2(c.std) }}</td>
-    {% for d in dias %}{% set x = c.dias.get(d) %}<td class="n">{% if x %}{{ n2(x.pct) }}{% if x.faltante %}<div class="ayuda" style="margin:0">−{{ n1(x.faltante) }} cj</div>{% endif %}{% else %}<span class="ayuda">sin hoja</span>{% endif %}</td>{% endfor %}
-    <td class="n"><b>{{ n2(c.pct) }}</b></td><td class="n">{{ n1(c.faltante) }}</td><td>{{ estado(c.estado) }}</td></tr>
+    {% for d in dias %}{% set x = c.dias.get(d) %}<td class="n">{% if not x %}<span class="ayuda">sin hoja</span>{% elif x.dudosa %}<span class="eti er">¿?</span><div class="ayuda" style="margin:0">{{ n2(x.pct) }} · ver hoja</div>{% else %}{{ n2(x.pct) }}{% if x.faltante %}<div class="ayuda" style="margin:0">−{{ n1(x.faltante) }} cj</div>{% endif %}{% endif %}</td>{% endfor %}
+    <td class="n"><b>{{ n2(c.pct) }}</b>{% if c.dudosas %}<div class="ayuda" style="margin:0">sin {{ c.dudosas }} día{{ 's' if c.dudosas != 1 else '' }} ¿?</div>{% endif %}</td><td class="n">{{ n1(c.faltante) }}</td><td>{{ estado(c.estado) }}</td></tr>
   {% endfor %}
 {% endfor %}
   {{ sin_hoja_filas(7 + dias|length) }}
   <tr class="total"><td colspan="3">Total de la granja (hojas que hay)</td><td class="n">{{ n2(estandar_total.std) }}</td>
-    <td colspan="{{ dias|length }}" class="ayuda">{{ estandar_total.casetas }} casetas con hoja</td>
+    <td colspan="{{ dias|length }}" class="ayuda">{{ estandar_total.casetas }} casetas con hoja{% if estandar_total.dudosas %} · sin {{ estandar_total.dudosas }} celda{{ 's' if estandar_total.dudosas != 1 else '' }} ¿?{% endif %}</td>
     <td class="n">{{ n2(estandar_total.pct) }}</td><td class="n">{{ n1(estandar_total.faltante) }}</td><td>{{ estado(estandar_total.estado) }}</td></tr>
 </tbody></table></div>
 </section>
@@ -96,15 +102,18 @@ contra lo que daría el estándar de la raza a esa edad con las aves del día. E
 <h2>Producción general de huevo por día</h2>
 <p class="ayuda" style="margin-bottom:10px">Cajas = piezas ÷ {{ parametros.por_caja }} (EXTRA ÷ {{ parametros.por_extra }}).
 «Sin desglosar» es lo que el TOTAL del papel trae de más que sus columnas por tipo.
-<b>% de línea</b> (bueno + B1 + extra) y <b>% de segunda</b> (el resto de los tipos) se calculan <b>sólo sobre las cajas desglosadas</b>, suman 100 y dicen sobre qué parte;
-si lo desglosado es menos del {{ '{:g}'.format(parametros.desglose_minimo) }} % de las cajas (parámetro «Desglose mínimo para el % de línea») no se imprimen.
+<b>Todos los % de cajas</b> —por tipo, % de línea (bueno + B1 + extra) y % de segunda (el resto)— van <b>sobre las cajas desglosadas</b> y dicen sobre qué parte;
+si lo desglosado es menos del {{ '{:g}'.format(parametros.desglose_minimo) }} % de las cajas (parámetro «Desglose mínimo para el % de línea») el % de línea y el de segunda no se imprimen.
+«Aves» y «% postura» van sobre las casetas que traen las dos cifras; cuando una caseta trae piezas y no aves, la fila lo dice.
 Los kilos y el peso promedio del huevo no se capturan en la hoja diaria y por eso no salen aquí.</p>
 <div class="tabla"><table><thead><tr><th>Día</th><th class="n">Secc.</th><th class="n">Cajas</th><th class="n">Piezas</th><th class="n">Aves</th><th class="n">% postura</th>
   {% for k, nombre in tipos %}<th class="n">{{ nombre }}</th>{% endfor %}<th class="n">Sin desgl.</th><th class="n">% línea</th><th class="n">% segunda</th></tr></thead><tbody>
 {% for p in produccion + [produccion_total] %}
   <tr{% if p.fecha is none %} class="total"{% endif %}><td>{% if p.fecha %}{{ dia_corto[p.fecha] }} {{ p.fecha.strftime('%d/%m') }}{% else %}Semana{% endif %}</td>
   {% if p.sin_hoja %}<td colspan="{{ 8 + tipos|length }}" class="ayuda">sin hoja leída</td>
-  {% else %}<td class="n">{{ p.con_hoja }}</td><td class="n">{{ n1(p.cajas) }}</td><td class="n">{{ n0(p.piezas) }}</td><td class="n">{{ n0(p.aves) }}</td><td class="n"><b>{{ n2(p.pct) }}</b></td>
+  {% else %}<td class="n">{{ p.con_hoja }}</td><td class="n">{{ n1(p.cajas) }}</td><td class="n">{{ n0(p.piezas) }}{{ de_casetas(p.casetas, p.casetas) }}</td>
+    <td class="n">{{ n0(p.aves) }}{{ de_casetas(p.casetas_con_aves, p.casetas) }}</td>
+    <td class="n"><b>{{ n2(p.pct) }}</b>{% if p.casetas_con_aves != p.casetas %}<div class="ayuda" style="margin:0">sobre {{ p.casetas_con_aves }} de {{ p.casetas }} casetas</div>{% endif %}</td>
     {% for k, nombre in tipos %}<td class="n">{{ n1(p.tipos[k]) }}<div class="ayuda" style="margin:0">{{ n2(p.tipos_pct[k]) }}%</div></td>{% endfor %}
     <td class="n">{{ n1(p.sin_desglosar) }}{% if p.pct_desglosado is not none and p.pct_desglosado < 100 %}<div class="ayuda" style="margin:0">{{ n1(100 - p.pct_desglosado) }}% de las cajas</div>{% endif %}</td>
     {% if p.pct_linea is none %}<td colspan="2" class="ayuda">no se imprime: sólo {{ n1(p.pct_desglosado) }}% de las cajas está desglosado</td>
@@ -112,7 +121,7 @@ Los kilos y el peso promedio del huevo no se capturan en la hoja diaria y por es
     <td class="n">{{ n2(p.pct_segunda) }}{% if p.pct_desglosado < 100 %}<div class="ayuda" style="margin:0">sobre {{ n1(p.pct_desglosado) }}% de las cajas</div>{% endif %}</td>{% endif %}{% endif %}</tr>
 {% endfor %}
 </tbody></table></div>
-<p class="ayuda">«Aves» es la suma de la existencia final de las casetas con hoja ese día; el % de postura es piezas ÷ aves de las casetas que traen las dos cifras.</p>
+<p class="ayuda">«Aves» es la suma de la existencia final de las casetas con hoja y aves legibles ese día (aves-día en el renglón Semana); el % de postura es piezas ÷ aves de las casetas que traen las dos cifras.</p>
 </section>
 
 {# ------------------------------------------------------------ por semana #}
@@ -125,7 +134,7 @@ cuántos días-sección tuvieron hoja: dos semanas con cobertura distinta no se 
 {% for s in semanas %}
   <tr{% if s.es_la_consultada %} class="total"{% endif %}><td><a href="/cierre?semana={{ s.desde }}">{{ s.desde.strftime('%d/%m') }} – {{ s.hasta.strftime('%d/%m') }}</a></td>
     <td class="n">{{ s.dias_seccion }} / {{ s.posibles }}</td><td class="n">{{ n1(s.cajas) }}</td><td class="n">{{ n0(s.piezas) }}</td>
-    <td class="n">{{ n0(s.aves_promedio) }}</td><td class="n"><b>{{ n2(s.pct) }}</b></td>
+    <td class="n">{{ n0(s.aves_promedio) }}</td><td class="n"><b>{{ n2(s.pct) }}</b>{% if s.casetas and s.casetas_con_aves != s.casetas %}<div class="ayuda" style="margin:0">sobre {{ s.casetas_con_aves }} de {{ s.casetas }} caseta-días</div>{% endif %}</td>
     {% if s.pct_linea is none %}<td colspan="2" class="ayuda">{% if s.pct_desglosado is not none %}sólo {{ n1(s.pct_desglosado) }}% desglosado{% else %}—{% endif %}</td>
     {% else %}<td class="n">{{ n2(s.pct_linea) }}</td><td class="n">{{ n2(s.pct_segunda) }}</td>{% endif %}</tr>
 {% endfor %}
@@ -135,27 +144,29 @@ cuántos días-sección tuvieron hoja: dos semanas con cobertura distinta no se 
 {# ------------------------------------------------------------ mortalidad #}
 <section id="mortalidad" class="vista">
 <h2>Mortalidad de postura</h2>
-<p class="ayuda" style="margin-bottom:10px">Aves muertas por caseta y por día, como las trae la hoja. «Aves al inicio» es la existencia inicial del primer
-día con hoja de la semana; el % es la mortalidad de la semana sobre esas aves.
-{% if parametros.mort_max %}Una celda <span class="eti wa">alta</span> pasa de {{ '{:g}'.format(parametros.mort_max) }}% de las aves del día (parámetro «Mortalidad diaria que enciende alerta»):
-puede ser una despoblación o una salida escrita como mortalidad; se revisa en la hoja. El total se da <b>con y sin esas celdas</b>.{% else %}Con el parámetro «Mortalidad diaria que enciende alerta» en 0 ninguna celda se marca como alta.{% endif %}
+<p class="ayuda" style="margin-bottom:10px">Aves muertas por caseta y por día, como las trae la hoja. «Aves al inicio» es la primera existencia inicial legible
+de la semana; el % de cada sección va sobre las casetas que la traen (una caseta sin aves legibles lista sus muertas, pero no entra al %).
+{% if parametros.mort_max %}Una celda <span class="eti wa">alta</span> pasa de {{ '{:g}'.format(parametros.mort_max) }}% de las aves del día (parámetro «Mortalidad diaria que ya no es mortalidad», valor propuesto por Sistemas):
+suele ser una despoblación o una salida escrita como mortalidad; se revisa en la hoja. El total se da <b>con y sin esas celdas</b>.{% else %}Con el parámetro «Mortalidad diaria que ya no es mortalidad» en 0 ninguna celda se marca como alta.{% endif %}
 La acumulada desde el alojamiento no sale porque la plataforma no tiene las hojas desde que entró cada parvada.</p>
 <div class="tabla"><table><thead><tr><th>Caseta</th><th class="n">Aves al inicio</th>
   {% for d in dias %}<th class="n">{{ dia_corto[d] }} {{ d.day }}</th>{% endfor %}<th class="n">Total</th><th class="n">%</th><th class="n">Sin las altas</th><th class="n">% sin altas</th></tr></thead><tbody>
 {% for s in mortalidad %}
-  <tr class="seccion"><td>{{ s.nombre }}</td><td class="n">{{ n0(s.total.aves_inicio) }}</td>
-    {% for d in dias %}<td class="n">{{ s.total.dias[d] }}</td>{% endfor %}<td class="n">{{ s.total.total }}</td><td class="n">{{ n2(s.total.pct) }}</td>
+  <tr class="seccion"><td>{{ s.nombre }}</td><td class="n">{{ n0(s.total.aves_inicio) }}{{ de_casetas(s.total.casetas_con_aves, s.total.casetas) }}</td>
+    {% for d in dias %}<td class="n">{{ s.total.dias[d] }}</td>{% endfor %}<td class="n">{{ s.total.total }}</td>
+    <td class="n">{{ n2(s.total.pct) }}{% if s.total.casetas_con_aves != s.total.casetas %}<div class="ayuda" style="margin:0">sobre {{ s.total.casetas_con_aves }} de {{ s.total.casetas }} casetas</div>{% endif %}</td>
     <td class="n">{% if s.total.altas %}{{ s.total.total_sin_altas }}<div class="ayuda" style="margin:0">{{ s.total.altas }} alta{{ 's' if s.total.altas != 1 else '' }}</div>{% else %}—{% endif %}</td><td class="n">{% if s.total.altas %}{{ n2(s.total.pct_sin_altas) }}{% else %}—{% endif %}</td></tr>
   {% for c in s.casetas %}
-  <tr><td><b>{{ c.parvada }}</b></td><td class="n">{{ n0(c.aves_inicio) }}</td>
+  <tr><td><b>{{ c.parvada }}</b></td><td class="n">{% if c.sin_aves %}<span class="eti gr">aves ilegibles</span>{% else %}{{ n0(c.aves_inicio) }}{% endif %}</td>
     {% for d in dias %}{% set x = c.dias.get(d) %}<td class="n">{% if x %}{% if x.n is none %}—{% elif x.alta %}<b>{{ x.n }}</b> <span class="eti wa">alta</span>{% else %}{{ x.n }}{% endif %}{% else %}<span class="ayuda">·</span>{% endif %}</td>{% endfor %}
     <td class="n"><b>{{ c.total }}</b></td><td class="n">{{ n2(c.pct) }}</td>
     <td class="n">{% if c.altas %}{{ c.total_sin_altas }}{% else %}—{% endif %}</td><td class="n">{% if c.altas %}{{ n2(c.pct_sin_altas) }}{% else %}—{% endif %}</td></tr>
   {% endfor %}
 {% endfor %}
   {{ sin_hoja_filas(6 + dias|length) }}
-  <tr class="total"><td>Total (hojas que hay)</td><td class="n">{{ n0(mortalidad_total.aves_inicio) }}</td>
-    {% for d in dias %}<td class="n">{{ mortalidad_total.dias[d] }}</td>{% endfor %}<td class="n">{{ mortalidad_total.total }}</td><td class="n">{{ n2(mortalidad_total.pct) }}</td>
+  <tr class="total"><td>Total (hojas que hay)</td><td class="n">{{ n0(mortalidad_total.aves_inicio) }}{{ de_casetas(mortalidad_total.casetas_con_aves, mortalidad_total.casetas) }}</td>
+    {% for d in dias %}<td class="n">{{ mortalidad_total.dias[d] }}</td>{% endfor %}<td class="n">{{ mortalidad_total.total }}</td>
+    <td class="n">{{ n2(mortalidad_total.pct) }}{% if mortalidad_total.casetas_con_aves != mortalidad_total.casetas %}<div class="ayuda" style="margin:0">sobre {{ mortalidad_total.casetas_con_aves }} de {{ mortalidad_total.casetas }} casetas</div>{% endif %}</td>
     <td class="n">{% if mortalidad_total.altas %}{{ mortalidad_total.total_sin_altas }}<div class="ayuda" style="margin:0">{{ mortalidad_total.altas }} celda{{ 's' if mortalidad_total.altas != 1 else '' }} alta{{ 's' if mortalidad_total.altas != 1 else '' }}</div>{% else %}—{% endif %}</td>
     <td class="n">{% if mortalidad_total.altas %}{{ n2(mortalidad_total.pct_sin_altas) }}{% else %}—{% endif %}</td></tr>
 </tbody></table></div>
@@ -164,9 +175,10 @@ La acumulada desde el alojamiento no sale porque la plataforma no tiene las hoja
 {# ------------------------------------------------------------ existencia #}
 <section id="existencia" class="vista">
 <h2>Existencia al cierre</h2>
-<p class="ayuda" style="margin-bottom:10px">La existencia final del último día con dato de cada caseta en la semana, con su edad en semanas.
+<p class="ayuda" style="margin-bottom:10px">La existencia final del último día con dato de cada caseta en la semana, con su edad en semanas. Es otra cifra que
+«aves al inicio» de Mortalidad: ésta es al cierre y sólo de las casetas con existencia legible.
 Una caseta sin existencia legible en toda la semana sale como «sin dato» y <b>no se suma</b>: sin dato no es cero.</p>
-<div class="tabla"><table><thead><tr><th>Caseta</th><th>Raza</th><th class="n">Edad (sem)</th><th class="n">Existencia</th><th>Último día con dato</th></tr></thead><tbody>
+<div class="tabla"><table><thead><tr><th>Caseta</th><th>Raza</th><th class="n">Edad (sem)</th><th class="n">Existencia al cierre</th><th>Último día con dato</th></tr></thead><tbody>
 {% for s in existencia %}
   <tr class="seccion"><td colspan="3">{{ s.nombre }}{% if s.sin_dato %} <span class="eti gr">{{ s.sin_dato }} caseta{{ 's' if s.sin_dato != 1 else '' }} sin dato</span>{% endif %}</td><td class="n">{{ n0(s.total) }}</td><td></td></tr>
   {% for c in s.casetas %}

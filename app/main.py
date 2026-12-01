@@ -1365,10 +1365,13 @@ def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible):
             # la regla habla de la columna como la llama la base; el usuario la ve como la grilla
             mensaje = mensaje.replace(f"«{v['campo']}»", f"«{etiquetas[v['campo']]}»")
         no_corrio = v["nivel"] == "no_verificable"
+        # esperado/hallado sólo cuando los dos dicen algo al usuario: R4 trae un 0 que no es un dato,
+        # V8 trae días en una celda de semanas, V8b cuenta fechas, y R5 de un renglón trae True/False
+        sin_cifras = (no_corrio or v["regla"] in ("R4", "V8", "V8b")
+                      or str(v["valor_esperado"]) in ("True", "False") or str(v["valor_hallado"]) in ("True", "False"))
         d = {"regla": v["regla"], "nivel": v["nivel"], "mensaje": mensaje,
-             # esperado/hallado sólo cuando los dos dicen algo al usuario (R4 trae un 0 que no es un dato)
-             "esperado": None if (no_corrio or v["regla"] == "R4") else v["valor_esperado"],
-             "hallado": None if (no_corrio or v["regla"] == "R4") else v["valor_hallado"],
+             "esperado": None if sin_cifras else v["valor_esperado"],
+             "hallado": None if sin_cifras else v["valor_hallado"],
              # si la regla no pudo correr no hay nada que hacer en esta hoja
              "que_hacer": None if no_corrio else que_hacer.get(v["regla"]), "entidad": v["entidad"]}
         out["conteo"][v["nivel"]] = out["conteo"].get(v["nivel"], 0) + 1
@@ -1458,6 +1461,7 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
         request, u, rep=rep, bloques=bloques, validaciones=validaciones, firmas=firmas,
         correcciones=correcciones, resumen=resumen, paso=paso, dudas=dudas,
         etiquetas_campo={c[0]: c[1] for b in BLOQUES.values() for c in b["cols"]},
+        etiqueta_fila={f"{b['tabla']}|{f['fila']}": (f["etiqueta"] or "—") for b in bloques.values() for f in b["filas"]},
         titulos_tabla={b["tabla"]: b["titulo"] for b in BLOQUES.values()},
         personas=todos("SELECT persona_id,nombre,tipo FROM app.persona WHERE activa ORDER BY nombre"),
         mi_persona=(mi_persona or {}).get("persona_id"),
@@ -4034,7 +4038,8 @@ def _datos_cierre(r, u):
                   "banda": _num("tablero.banda_amarilla_pct", 0),
                   "n_semanas": max(1, min(26, config_int("cierre.semanas_historico", 8))),
                   "desglose_minimo": _num("cierre.desglose_minimo_pct", 0),
-                  "mort_max": _num("tablero.alerta_mortalidad_pct", 0)}
+                  "postura_max": _num("cierre.postura_maxima_pct", 0),
+                  "mort_max": _num("cierre.mortalidad_maxima_pct", 0)}
     unidad = ambito(u)
     universo = _universo(r["desde"], r["hasta"], False, unidad)
     historico = _universo(r["desde"] - _td(days=7 * (parametros["n_semanas"] - 1)), r["hasta"],
@@ -4045,12 +4050,34 @@ def _datos_cierre(r, u):
     datos = cierre.armar(universo, historico, r, parametros, nombres, len(produccion),
                          secciones=[x["unidad_id"] for x in produccion])
     # renglones leídos que no entran a ninguna tabla porque su caseta no está en el censo (V12)
-    datos["sin_parvada"] = todos("""
-        SELECT rp.unidad_id, v.fila_etiqueta etiqueta, count(*) n
+    sin_parvada = todos("""
+        SELECT rp.unidad_id, v.fila_etiqueta etiqueta, count(*) renglones, count(DISTINCT v.reporte_id) hojas
         FROM alze.validacion v JOIN alze.reporte rp ON rp.reporte_id = v.reporte_id
         WHERE v.regla = 'V12' AND NOT v.resuelta AND rp.fecha BETWEEN %s AND %s
           AND (%s::text IS NULL OR rp.unidad_id = %s::text)
         GROUP BY 1, 2 ORDER BY 1, 2""", (r["desde"], r["hasta"], unidad, unidad))
+    # una etiqueta que no es un número de caseta («?», «CASETA») es ilegible: se corrige en Dudas, no se da de alta
+    import re as _re
+    censo, ilegible = [], {}
+    for x in sin_parvada:
+        if _re.fullmatch(r"\d+(\.\d+)?", _etiqueta_normal(x["etiqueta"])):
+            censo.append(x)
+        else:
+            y = ilegible.setdefault(x["unidad_id"], {"unidad_id": x["unidad_id"], "renglones": 0, "hojas": set()})
+            y["renglones"] += x["renglones"]
+            y["hojas"].add(x["etiqueta"])          # se cuenta abajo por reporte, no por etiqueta
+    if ilegible:
+        por_unidad = todos("""
+            SELECT rp.unidad_id, count(DISTINCT v.reporte_id) hojas
+            FROM alze.validacion v JOIN alze.reporte rp ON rp.reporte_id = v.reporte_id
+            WHERE v.regla = 'V12' AND NOT v.resuelta AND rp.fecha BETWEEN %s AND %s
+            GROUP BY 1""", (r["desde"], r["hasta"]))
+        hojas = {x["unidad_id"]: x["hojas"] for x in por_unidad}
+        for y in ilegible.values():
+            y["hojas"] = hojas.get(y["unidad_id"], 0)
+    datos["sin_parvada_censo"] = censo
+    datos["sin_parvada_ilegible"] = sorted(ilegible.values(), key=lambda y: y["unidad_id"])
+    datos["sin_parvada"] = sin_parvada
     datos["hay_estandar"] = uno("SELECT count(*) n FROM alze.estandar")["n"] > 0
     datos["razas"] = {x["raza"]: x["nombre"] for x in todos("SELECT raza, nombre FROM alze.dim_raza")}
     datos["dia_corto"] = {d: DIAS_ES[d.weekday()][:2] for d in datos["dias"]}
