@@ -15,6 +15,13 @@ Convención del estándar (una sola, la del parámetro tablero.banda_amarilla_pc
   por encima  = el % de postura es igual o mayor que el estándar de la raza a esa edad
   en línea    = está por debajo, pero dentro de la banda de puntos que ALZE fijó
   por debajo  = está más abajo que la banda
+
+Tres cosas que la crítica del 1-dic (sombreros-1, B2 y B3) pidió y aquí viven:
+  · lo que falta se nombra: secciones y días sin hoja, por sección;
+  · % de línea y % de segunda se calculan sobre las cajas DESGLOSADAS y dicen sobre qué parte;
+    si lo desglosado baja de cierre.desglose_minimo_pct, no se imprimen;
+  · una mortalidad diaria por encima de tablero.alerta_mortalidad_pct se marca (puede ser una
+    despoblación escrita en la columna de mortalidad) y el total se da con y sin esas celdas.
 """
 from datetime import timedelta
 
@@ -46,24 +53,30 @@ def _cajas(piezas, factor):
     return round((piezas or 0) / factor, 2) if factor else None
 
 
-def produccion_por_dia(universo, dias, por_caja, por_extra):
+def cobertura(filas):
+    """Días-sección con hoja: una sola cuenta para todas las pantallas (C1 de la crítica)."""
+    return len({(f["unidad_id"], f["fecha"]) for f in filas})
+
+
+def produccion_por_dia(universo, dias, por_caja, por_extra, desglose_minimo=0):
     """Producción general de huevo: un renglón por día con cajas y % por tipo, y el total."""
     filas = []
     for d in dias:
         del_dia = [f for f in universo if f["fecha"] == d and f["piezas_total"] is not None]
-        filas.append(_renglon_produccion(del_dia, por_caja, por_extra, fecha=d))
+        filas.append(_renglon_produccion(del_dia, por_caja, por_extra, d, desglose_minimo))
     total = _renglon_produccion([f for f in universo if f["piezas_total"] is not None],
-                                por_caja, por_extra, fecha=None)
+                                por_caja, por_extra, None, desglose_minimo)
     return filas, total
 
 
-def _renglon_produccion(filas, por_caja, por_extra, fecha):
+def _renglon_produccion(filas, por_caja, por_extra, fecha, desglose_minimo=0):
     r = {"fecha": fecha, "con_hoja": len({f["unidad_id"] for f in filas}),
          "secciones": sorted({f["unidad_id"] for f in filas})}
     if not filas:
         r.update({"sin_hoja": True, "piezas": None, "cajas": None, "aves": None, "pct": None,
                   "tipos": {k: None for k, _ in TIPOS}, "tipos_pct": {k: None for k, _ in TIPOS},
-                  "sin_desglosar": None, "pct_linea": None, "pct_segunda": None})
+                  "sin_desglosar": None, "pct_desglosado": None,
+                  "pct_linea": None, "pct_segunda": None})
         return r
     piezas = sum(f["piezas_total"] for f in filas)
     tipos = {}
@@ -71,30 +84,35 @@ def _renglon_produccion(filas, por_caja, por_extra, fecha):
         factor = por_extra if k == "extra_piezas" else por_caja
         tipos[k] = _cajas(sum(f[k] or 0 for f in filas), factor)
     sin_desglosar = _cajas(sum(f["sin_desglosar_piezas"] or 0 for f in filas), por_caja)
-    cajas = round(sum(tipos.values()) + sin_desglosar, 2)
+    desglosadas = round(sum(tipos.values()), 2)
+    cajas = round(desglosadas + sin_desglosar, 2)
     con_aves = [f for f in filas if f["ex_final"]]
     aves = sum(f["ex_final"] for f in con_aves)
+    pct_desglosado = _pct(desglosadas, cajas)
+    # % de línea y de segunda SOBRE LO DESGLOSADO: suman 100 y dicen sobre qué parte de las cajas
+    alcanza = pct_desglosado is not None and pct_desglosado >= float(desglose_minimo or 0)
     r.update({
         "sin_hoja": False, "piezas": piezas, "cajas": cajas, "aves": aves or None,
         "pct": _pct(sum(f["piezas_total"] for f in con_aves), aves),
         "tipos": tipos, "tipos_pct": {k: _pct(v, cajas) for k, v in tipos.items()},
-        "sin_desglosar": sin_desglosar,
-        "pct_linea": _pct(sum(v for k, v in tipos.items() if k in PRIMERA), cajas),
-        "pct_segunda": _pct(sum(v for k, v in tipos.items() if k not in PRIMERA), cajas)})
+        "sin_desglosar": sin_desglosar, "pct_desglosado": pct_desglosado,
+        "pct_linea": _pct(sum(v for k, v in tipos.items() if k in PRIMERA), desglosadas) if alcanza else None,
+        "pct_segunda": _pct(sum(v for k, v in tipos.items() if k not in PRIMERA), desglosadas) if alcanza else None})
     return r
 
 
 def resumen_por_semana(universo, inicio_semana, n_semanas, hasta, por_caja, por_extra,
-                       secciones_posibles):
+                       secciones_posibles, desglose_minimo=0):
     """Una fila por semana, de la más vieja a la consultada, con su cobertura."""
     filas = []
     for i in range(n_semanas - 1, -1, -1):
         d1 = inicio_semana - timedelta(days=7 * i)
         d2 = d1 + timedelta(days=6)
-        sem = [f for f in universo if d1 <= f["fecha"] <= d2 and f["piezas_total"] is not None]
-        r = _renglon_produccion(sem, por_caja, por_extra, fecha=d1)
+        toda = [f for f in universo if d1 <= f["fecha"] <= d2]
+        sem = [f for f in toda if f["piezas_total"] is not None]
+        r = _renglon_produccion(sem, por_caja, por_extra, d1, desglose_minimo)
         r["desde"], r["hasta"] = d1, d2
-        r["dias_seccion"] = len({(f["unidad_id"], f["fecha"]) for f in sem})
+        r["dias_seccion"] = cobertura(toda)
         r["posibles"] = secciones_posibles * 7
         r["aves_promedio"] = (round(r["aves"] / len({f["fecha"] for f in sem if f["ex_final"]}))
                               if r["aves"] else None)
@@ -177,63 +195,99 @@ def contra_estandar(universo, dias, por_caja, banda, nombres):
     return salida, total
 
 
-def mortalidad(universo, dias, nombres):
-    """Mortalidad de postura por sección, caseta y día; aves al inicio de la semana y %."""
+def mortalidad(universo, dias, nombres, mort_max_pct=0):
+    """
+    Mortalidad de postura por sección, caseta y día; aves al inicio de la semana y %.
+    Una celda con más mortalidad que mort_max_pct (% de las aves del día) se marca «alta»: la hoja
+    puede traer ahí una despoblación o una salida (S09 caseta 2, nov-2026, 1,680 / 1,330 / 3,392 con
+    98 semanas). No se descarta: se marca, y el total se da con y sin esas celdas.
+    """
+    tope = float(mort_max_pct or 0)
     secciones = {}
     for f in universo:
         s = secciones.setdefault(f["unidad_id"], {"unidad_id": f["unidad_id"],
                                                   "nombre": nombres.get(f["unidad_id"], f["unidad_id"]),
                                                   "casetas": {}})
         c = s["casetas"].setdefault(f["parvada"], {"parvada": f["parvada"], "dias": {},
-                                                   "total": 0, "aves_inicio": None, "primer_dia": None})
-        c["dias"][f["fecha"]] = f["mortalidad"]
-        c["total"] += f["mortalidad"] or 0
+                                                   "total": 0, "total_sin_altas": 0, "altas": 0,
+                                                   "aves_inicio": None, "primer_dia": None})
+        m = f["mortalidad"]
+        alta = bool(tope and m and f["ex_inicial"] and m / f["ex_inicial"] * 100 > tope)
+        c["dias"][f["fecha"]] = {"n": m, "alta": alta}
+        c["total"] += m or 0
+        if alta:
+            c["altas"] += 1
+        else:
+            c["total_sin_altas"] += m or 0
         if c["primer_dia"] is None or f["fecha"] < c["primer_dia"]:
             c["primer_dia"], c["aves_inicio"] = f["fecha"], f["ex_inicial"]
     salida = []
-    total = {"dias": {d: 0 for d in dias}, "total": 0, "aves_inicio": 0}
+    total = {"dias": {d: 0 for d in dias}, "total": 0, "total_sin_altas": 0, "altas": 0, "aves_inicio": 0}
     for uid in sorted(secciones):
         s = secciones[uid]
-        st = {"dias": {d: 0 for d in dias}, "total": 0, "aves_inicio": 0}
+        st = {"dias": {d: 0 for d in dias}, "total": 0, "total_sin_altas": 0, "altas": 0, "aves_inicio": 0}
         casetas = []
         for k in sorted(s["casetas"], key=_orden_parvada):
             c = s["casetas"][k]
             c["pct"] = _pct(c["total"], c["aves_inicio"], 2)
+            c["pct_sin_altas"] = _pct(c["total_sin_altas"], c["aves_inicio"], 2)
             for d in dias:
-                st["dias"][d] += c["dias"].get(d) or 0
-            st["total"] += c["total"]
+                st["dias"][d] += (c["dias"].get(d) or {}).get("n") or 0
+            for kk in ("total", "total_sin_altas", "altas"):
+                st[kk] += c[kk]
             st["aves_inicio"] += c["aves_inicio"] or 0
             casetas.append(c)
         st["pct"] = _pct(st["total"], st["aves_inicio"], 2)
+        st["pct_sin_altas"] = _pct(st["total_sin_altas"], st["aves_inicio"], 2)
         for d in dias:
             total["dias"][d] += st["dias"][d]
-        total["total"] += st["total"]
-        total["aves_inicio"] += st["aves_inicio"]
+        for kk in ("total", "total_sin_altas", "altas", "aves_inicio"):
+            total[kk] += st[kk]
         salida.append({**s, "casetas": casetas, "total": st})
     total["pct"] = _pct(total["total"], total["aves_inicio"], 2)
+    total["pct_sin_altas"] = _pct(total["total_sin_altas"], total["aves_inicio"], 2)
     return salida, total
 
 
 def existencia(universo, nombres):
-    """Existencia al cierre: la final del último día con hoja de cada caseta."""
+    """Existencia al cierre: la final del último día con dato de cada caseta. Sin dato no es cero."""
     secciones = {}
     for f in universo:
         s = secciones.setdefault(f["unidad_id"], {"unidad_id": f["unidad_id"],
                                                   "nombre": nombres.get(f["unidad_id"], f["unidad_id"]),
                                                   "casetas": {}})
         c = s["casetas"].get(f["parvada"])
-        if c is None or f["fecha"] > c["fecha"]:
-            s["casetas"][f["parvada"]] = {"parvada": f["parvada"], "raza": f["raza"],
-                                          "fecha": f["fecha"], "edad": f["edad_semanas"],
-                                          "aves": f["ex_final"]}
-    salida, total = [], 0
+        if c is None:
+            c = s["casetas"][f["parvada"]] = {"parvada": f["parvada"], "raza": f["raza"], "fecha": None,
+                                              "edad": None, "aves": None, "ultimo_dia": f["fecha"]}
+        c["ultimo_dia"] = max(c["ultimo_dia"], f["fecha"])
+        if f["ex_final"] is not None and (c["fecha"] is None or f["fecha"] > c["fecha"]):
+            c.update({"fecha": f["fecha"], "edad": f["edad_semanas"], "aves": f["ex_final"], "raza": f["raza"]})
+        elif c["edad"] is None and f["edad_semanas"] is not None:
+            c["edad"] = f["edad_semanas"]
+    salida, total, sin_dato_total = [], 0, 0
     for uid in sorted(secciones):
         s = secciones[uid]
         casetas = [s["casetas"][k] for k in sorted(s["casetas"], key=_orden_parvada)]
-        st = sum(c["aves"] or 0 for c in casetas)
+        con = [c for c in casetas if c["aves"] is not None]
+        st = sum(c["aves"] for c in con)
+        sin_dato = len(casetas) - len(con)
         total += st
-        salida.append({**s, "casetas": casetas, "total": st})
-    return salida, total
+        sin_dato_total += sin_dato
+        salida.append({**s, "casetas": casetas, "total": st if con else None, "sin_dato": sin_dato})
+    return salida, {"aves": total, "sin_dato": sin_dato_total}
+
+
+def lo_que_falta(universo, dias, secciones, nombres):
+    """Por sección, los días sin hoja; y las secciones sin una sola hoja en la semana (B2)."""
+    con = {(f["unidad_id"], f["fecha"]) for f in universo}
+    salida = []
+    for uid in secciones:
+        sin = [d for d in dias if (uid, d) not in con]
+        if sin:
+            salida.append({"unidad_id": uid, "nombre": nombres.get(uid, uid), "dias": sin,
+                           "toda": len(sin) == len(dias)})
+    return salida
 
 
 def _orden_parvada(etiqueta):
@@ -243,16 +297,18 @@ def _orden_parvada(etiqueta):
         return (1, 0.0, str(etiqueta))
 
 
-def armar(universo, universo_historico, rango, parametros, nombres, secciones_posibles):
+def armar(universo, universo_historico, rango, parametros, nombres, secciones_posibles, secciones=None):
     """Todo el cierre en un diccionario, listo para la plantilla y para el Excel."""
     dias = [rango["desde"] + timedelta(days=i) for i in range(rango["dias"])]
     por_caja, por_extra = parametros["por_caja"], parametros["por_extra"]
-    prod, prod_total = produccion_por_dia(universo, dias, por_caja, por_extra)
+    desglose = parametros.get("desglose_minimo", 0)
+    prod, prod_total = produccion_por_dia(universo, dias, por_caja, por_extra, desglose)
     semanas = resumen_por_semana(universo_historico, rango["desde"], parametros["n_semanas"],
-                                 rango["hasta"], por_caja, por_extra, secciones_posibles)
+                                 rango["hasta"], por_caja, por_extra, secciones_posibles, desglose)
     estandar, estandar_total = contra_estandar(universo, dias, por_caja, parametros["banda"], nombres)
-    mort, mort_total = mortalidad(universo, dias, nombres)
+    mort, mort_total = mortalidad(universo, dias, nombres, parametros.get("mort_max", 0))
     exist, exist_total = existencia(universo, nombres)
+    faltan = lo_que_falta(universo, dias, secciones or [], nombres)
     return {
         "dias": dias, "tipos": TIPOS, "estados": ESTADOS,
         "produccion": prod, "produccion_total": prod_total,
@@ -260,9 +316,10 @@ def armar(universo, universo_historico, rango, parametros, nombres, secciones_po
         "estandar": estandar, "estandar_total": estandar_total,
         "mortalidad": mort, "mortalidad_total": mort_total,
         "existencia": exist, "existencia_total": exist_total,
+        "faltan": faltan, "sin_hoja_toda": [x for x in faltan if x["toda"]],
         "renglones": len(universo),
         "firmados": sum(1 for f in universo if f["firmado"]),
-        "con_hoja": len({(f["unidad_id"], f["fecha"]) for f in universo}),
+        "con_hoja": cobertura(universo),
         "posibles": secciones_posibles * rango["dias"],
         "parametros": parametros,
     }

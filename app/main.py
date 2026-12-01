@@ -1354,14 +1354,23 @@ def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible):
     for clave, b in bloques.items():
         for f in b["filas"]:
             renglon.setdefault((clave, _etiqueta_normal(f["etiqueta"])), f["fila"])
+    etiquetas = {c[0]: c[1] for b in bloques.values() for c in b["cols"]}
     out = {"celda": {}, "fila": {}, "bloque": {}, "general": [],
            "conteo": {"error": 0, "warn": 0, "no_verificable": 0, "ilegible": 0}}
     for v in validaciones:
         if v["nivel"] == "ok" or v.get("resuelta"):
             continue
-        d = {"regla": v["regla"], "nivel": v["nivel"], "mensaje": v["mensaje"],
-             "esperado": v["valor_esperado"], "hallado": v["valor_hallado"],
-             "que_hacer": que_hacer.get(v["regla"]), "entidad": v["entidad"]}
+        mensaje = v["mensaje"] or ""
+        if v.get("campo") and v["campo"] in etiquetas:
+            # la regla habla de la columna como la llama la base; el usuario la ve como la grilla
+            mensaje = mensaje.replace(f"«{v['campo']}»", f"«{etiquetas[v['campo']]}»")
+        no_corrio = v["nivel"] == "no_verificable"
+        d = {"regla": v["regla"], "nivel": v["nivel"], "mensaje": mensaje,
+             # esperado/hallado sólo cuando los dos dicen algo al usuario (R4 trae un 0 que no es un dato)
+             "esperado": None if (no_corrio or v["regla"] == "R4") else v["valor_esperado"],
+             "hallado": None if (no_corrio or v["regla"] == "R4") else v["valor_hallado"],
+             # si la regla no pudo correr no hay nada que hacer en esta hoja
+             "que_hacer": None if no_corrio else que_hacer.get(v["regla"]), "entidad": v["entidad"]}
         out["conteo"][v["nivel"]] = out["conteo"].get(v["nivel"], 0) + 1
         bloque = v.get("bloque")
         if bloque not in bloques:
@@ -1448,6 +1457,8 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
     return plantillas.TemplateResponse(request, "validacion.html", ctx(
         request, u, rep=rep, bloques=bloques, validaciones=validaciones, firmas=firmas,
         correcciones=correcciones, resumen=resumen, paso=paso, dudas=dudas,
+        etiquetas_campo={c[0]: c[1] for b in BLOQUES.values() for c in b["cols"]},
+        titulos_tabla={b["tabla"]: b["titulo"] for b in BLOQUES.values()},
         personas=todos("SELECT persona_id,nombre,tipo FROM app.persona WHERE activa ORDER BY nombre"),
         mi_persona=(mi_persona or {}).get("persona_id"),
         puede_corregir="reportes.corregir" in u["permisos"],
@@ -1493,6 +1504,9 @@ async def guardar_celdas(reporte_id: str, request: Request,
                                 "Este reporte ya está validado: no se puede corregir.", 303)
     d = await request.form()
     motivo = (d.get("motivo") or "Corrección de Control de Producción").strip()
+    # el recorrido del día («Paso 2 de 9») sigue después de guardar: se conserva ?dia=
+    dia = d.get("dia") or ""
+    sufijo = f"&dia={dia}" if _fecha_o_none(dia) else ""
     cambios = 0
     for campo, valor in d.items():
         if not campo.startswith("c|"):
@@ -1515,14 +1529,14 @@ async def guardar_celdas(reporte_id: str, request: Request,
         cambios += 1
 
     if not cambios:
-        return RedirectResponse(f"/validacion/{reporte_id}?msg=No hubo cambios.", 303)
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=No hubo cambios.{sufijo}", 303)
 
     auditar(u, "correccion_celdas", "reporte", reporte_id,
             despues={"celdas": cambios}, ip=ip_de(request), nota=motivo)
     error = _reprocesar(reporte_id)
     msg = (f"{cambios} celda(s) corregidas; se recalcularon los datos y las validaciones."
            if not error else f"{cambios} celda(s) corregidas, pero falló el recálculo: {error}")
-    return RedirectResponse(f"/validacion/{reporte_id}?msg={msg}", 303)
+    return RedirectResponse(f"/validacion/{reporte_id}?msg={msg}{sufijo}", 303)
 
 
 @app.post("/validacion/{reporte_id}/dictamen")
@@ -4018,7 +4032,9 @@ def _datos_cierre(r, u):
     parametros = {"por_caja": config_int("huevo.piezas_por_caja", 360),
                   "por_extra": config_int("huevo.piezas_por_caja_extra", 240),
                   "banda": _num("tablero.banda_amarilla_pct", 0),
-                  "n_semanas": max(1, min(26, config_int("cierre.semanas_historico", 8)))}
+                  "n_semanas": max(1, min(26, config_int("cierre.semanas_historico", 8))),
+                  "desglose_minimo": _num("cierre.desglose_minimo_pct", 0),
+                  "mort_max": _num("tablero.alerta_mortalidad_pct", 0)}
     unidad = ambito(u)
     universo = _universo(r["desde"], r["hasta"], False, unidad)
     historico = _universo(r["desde"] - _td(days=7 * (parametros["n_semanas"] - 1)), r["hasta"],
@@ -4026,7 +4042,15 @@ def _datos_cierre(r, u):
     nombres = {x["unidad_id"]: x["nombre"] for x in todos("SELECT unidad_id, nombre FROM alze.dim_unidad")}
     produccion = todos("""SELECT unidad_id FROM alze.dim_unidad WHERE activa AND tipo='produccion'
                           AND (%s::text IS NULL OR unidad_id = %s::text)""", (unidad, unidad))
-    datos = cierre.armar(universo, historico, r, parametros, nombres, len(produccion))
+    datos = cierre.armar(universo, historico, r, parametros, nombres, len(produccion),
+                         secciones=[x["unidad_id"] for x in produccion])
+    # renglones leídos que no entran a ninguna tabla porque su caseta no está en el censo (V12)
+    datos["sin_parvada"] = todos("""
+        SELECT rp.unidad_id, v.fila_etiqueta etiqueta, count(*) n
+        FROM alze.validacion v JOIN alze.reporte rp ON rp.reporte_id = v.reporte_id
+        WHERE v.regla = 'V12' AND NOT v.resuelta AND rp.fecha BETWEEN %s AND %s
+          AND (%s::text IS NULL OR rp.unidad_id = %s::text)
+        GROUP BY 1, 2 ORDER BY 1, 2""", (r["desde"], r["hasta"], unidad, unidad))
     datos["hay_estandar"] = uno("SELECT count(*) n FROM alze.estandar")["n"] > 0
     datos["razas"] = {x["raza"]: x["nombre"] for x in todos("SELECT raza, nombre FROM alze.dim_raza")}
     datos["dia_corto"] = {d: DIAS_ES[d.weekday()][:2] for d in datos["dias"]}

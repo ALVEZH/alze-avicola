@@ -214,9 +214,44 @@ def test_produccion_por_dia_y_mortalidad_con_cifras_conocidas():
     mort, mt = cierre.mortalidad(u, [d1, d2], {"S01": "Seccion 1"})
     c1 = mort[0]["casetas"][0]
     assert c1["aves_inicio"] == 40005 and c1["total"] == 9 and c1["pct"] == round(9 / 40005 * 100, 2)
+    assert c1["dias"][d1] == {"n": 5, "alta": False}
     assert mort[0]["total"]["total"] == 12 and mt["total"] == 12
     ex, et = cierre.existencia(u, {"S01": "Seccion 1"})
-    assert ex[0]["casetas"][0]["aves"] == 39995 and ex[0]["casetas"][0]["fecha"] == d2 and et == 39995 + 20000
+    assert ex[0]["casetas"][0]["aves"] == 39995 and ex[0]["casetas"][0]["fecha"] == d2
+    assert et == {"aves": 39995 + 20000, "sin_dato": 0}
+
+
+def test_la_mortalidad_alta_se_marca_y_el_total_se_da_con_y_sin_ella():
+    """S09 caseta 2, nov-2026: 1,680 y 3,392 «muertas» con 98 semanas eran una despoblación (crítica B3)."""
+    d1, d2 = date(2026, 11, 19), date(2026, 11, 20)
+    u = [_fila(d1, "S09", "2", 100, 5000, 70, mort=1680), _fila(d2, "S09", "2", 100, 3300, 70, mort=12),
+         _fila(d1, "S09", "1", 30000, 36000, 85, mort=65)]
+    mort, mt = cierre.mortalidad(u, [d1, d2], {}, mort_max_pct=0.15)
+    c2 = [c for c in mort[0]["casetas"] if c["parvada"] == "2"][0]
+    assert c2["dias"][d1]["alta"] is True and c2["dias"][d2]["alta"] is False
+    assert c2["total"] == 1692 and c2["total_sin_altas"] == 12 and c2["altas"] == 1
+    assert mt["total"] == 1757 and mt["total_sin_altas"] == 77
+    # con el parámetro en 0 nada se marca: la convención la fija Control de Producción
+    mort0, _ = cierre.mortalidad(u, [d1, d2], {}, mort_max_pct=0)
+    assert all(not x["alta"] for c in mort0[0]["casetas"] for x in c["dias"].values())
+
+
+def test_linea_y_segunda_sobre_lo_desglosado_y_lo_que_falta_se_nombra():
+    """Con 25 % de cajas sin desglosar, el % de línea se calcula sobre lo desglosado y lo dice (crítica B2/B3)."""
+    d = date(2026, 11, 16)
+    # 36,000 piezas: 24,000 bueno, 3,000 roto, 9,000 sin desglosar
+    u = [_fila(d, "S01", "1", 36000, 40000, 90, bueno_piezas=24000, roto1_piezas=3000, sin_desglosar_piezas=9000)]
+    prod, _ = cierre.produccion_por_dia(u, [d], 360, 240, desglose_minimo=50)
+    p = prod[0]
+    assert p["cajas"] == 100.0 and p["sin_desglosar"] == 25.0 and p["pct_desglosado"] == 75.0
+    assert p["pct_linea"] == round(24000 / 27000 * 100, 2) and p["pct_segunda"] == round(3000 / 27000 * 100, 2)
+    assert round(p["pct_linea"] + p["pct_segunda"], 1) == 100.0
+    prod2, _ = cierre.produccion_por_dia(u, [d], 360, 240, desglose_minimo=80)
+    assert prod2[0]["pct_linea"] is None and prod2[0]["pct_desglosado"] == 75.0, "Por debajo del mínimo no se imprime"
+    faltan = cierre.lo_que_falta(u, [d, date(2026, 11, 17)], ["S01", "S07"], {"S07": "Seccion 7"})
+    assert [(x["unidad_id"], x["toda"], len(x["dias"])) for x in faltan] == [("S01", False, 1), ("S07", True, 2)]
+    ex, et = cierre.existencia([_fila(d, "S11", "1", None, None, None)], {})
+    assert ex[0]["casetas"][0]["aves"] is None and ex[0]["total"] is None and et == {"aves": 0, "sin_dato": 1}
 
 
 def test_el_cierre_cuadra_con_el_universo_de_la_base():

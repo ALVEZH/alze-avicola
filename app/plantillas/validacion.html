@@ -56,6 +56,7 @@
 
 {% if editable %}
 <form method="post" action="/validacion/{{ rep.reporte_id }}/celdas" id="frmceldas">
+{% if paso %}<input type="hidden" name="dia" value="{{ paso.dia }}">{% endif %}
 {% endif %}
 <p class="ayuda">Una celda vacía en el papel cuenta como <b>0</b>. <span class="eti er">ilegible</span>
 es una celda con algo escrito que la lectura no pudo leer: escribe lo que dice la foto y guarda.
@@ -69,7 +70,7 @@ Un punto <span style="display:inline-block;width:8px;height:8px;border-radius:50
     {% if d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
     {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
   {% endfor %}
-  <div class="tabla"><table><thead><tr><th>Renglón</th>
+  <div class="tabla"><table><thead><tr><th>{{ 'Envase' if b.etiqueta == 'etiqueta_envase' else 'Caseta' }}</th>
     {% for c in b.cols %}<th>{{ c[1] }}</th>{% endfor %}</tr></thead><tbody>
   {% for f in b.filas %}{% set kf = clave ~ '|' ~ f.fila %}{% set df = dudas.fila.get(kf) %}
   <tr{% if df %} class="duda-fila {{ dudas.clase[kf] }}"{% endif %}>
@@ -159,7 +160,7 @@ Un punto <span style="display:inline-block;width:8px;height:8px;border-radius:50
 <th>Antes</th><th>Después</th><th>Quién</th><th>Motivo</th></tr></thead><tbody>
 {% for c in correcciones %}<tr>
 <td class="ayuda">{{ c.corregido_en.strftime('%d/%m %H:%M') }}</td>
-<td class="ayuda">{{ c.llave.split('|')[1] }}</td><td><code>{{ c.campo }}</code></td>
+<td class="ayuda">{{ c.llave.split('|')[1] }}</td><td>{{ titulos_tabla.get(c.tabla, '') }} · <b>{{ etiquetas_campo.get(c.campo, c.campo) }}</b></td>
 <td class="ayuda">{{ c.valor_anterior if c.valor_anterior is not none else 'vacío' }}</td>
 <td><b>{{ c.valor_nuevo if c.valor_nuevo is not none else 'vacío' }}</b></td>
 <td class="ayuda">{{ c.corregido_por }}</td><td class="ayuda">{{ c.motivo }}</td>
@@ -201,8 +202,15 @@ const foto=(function(){
   function zoom(d){ z=Math.min(6,Math.max(0.2,z+d)); pinta(); }
   function reset(){ g=0;z=1;x=0;y=0; pinta(); }
   let est=null; try{ est=JSON.parse(localStorage.getItem(LS)||'null'); }catch(e){}
-  if(est&&est.left){ pf.style.left=est.left; pf.style.top=est.top; if(est.width) pf.style.width=est.width; if(est.height) pf.style.height=est.height; }
-  else { pf.style.left=Math.max(8,window.innerWidth-590)+'px'; pf.style.top='110px'; }
+  function acota(){ const w=pf.offsetWidth||560, h=pf.offsetHeight||520;
+    pf.style.left=Math.max(0,Math.min(parseInt(pf.style.left)||0, window.innerWidth-Math.min(w,window.innerWidth)-4))+'px';
+    pf.style.top=Math.max(0,Math.min(parseInt(pf.style.top)||0, window.innerHeight-Math.min(h,window.innerHeight)-4))+'px'; }
+  if(est&&est.left){ pf.style.left=est.left; pf.style.top=est.top; if(est.width) pf.style.width=est.width; if(est.height) pf.style.height=est.height; acota(); }
+  else {
+    const borde=(window.innerWidth+1180)/2, libre=window.innerWidth-borde-16;
+    if(libre>=320){ pf.style.width=Math.min(560,libre)+'px'; pf.style.left=(borde+8)+'px'; pf.style.top='110px'; }
+    else { pf.style.left=Math.max(8,window.innerWidth-576)+'px'; pf.style.top=Math.max(8,window.innerHeight-536)+'px'; }
+  }
   // En pantalla ancha abre sola la primera vez: cotejar es comparar contra la foto.
   if((est&&est.abierta)||(!est&&window.innerWidth>1100)) abrir();
   cab.addEventListener('mousedown',e=>{ if(e.target.closest('button,a')) return;
@@ -218,6 +226,7 @@ const foto=(function(){
 
 // ---- el globo: qué pasa y qué hacer, al pasar el mouse o al pararse en la celda
 const globo=document.getElementById('globo');
+const EDITABLE={{ 'true' if editable else 'false' }};
 let tGlobo=null;
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function etiqueta(n){ return n==='error'?'<span class="eti er">error</span>':n==='ilegible'?'<span class="eti er">ilegible</span>'
@@ -226,11 +235,11 @@ function pintaGlobo(td){
   let lista=[]; try{ lista=JSON.parse(td.dataset.dudas||'[]'); }catch(e){}
   if(!lista.length) return;
   globo.innerHTML=lista.map(d=>{
-    let h='<div class="d">'+etiqueta(d.nivel)+'<code>'+esc(d.regla)+'</code> '+esc(d.mensaje);
+    let h='<div class="d">'+etiqueta(d.nivel)+' '+esc(d.mensaje)+(d.regla&&d.regla!=='?'?' <span class="ev" style="display:inline">('+esc(d.regla)+')</span>':'');
     if(d.esperado!=null) h+='<div class="ev">esperado <code>'+esc(d.esperado)+'</code> &middot; hallado <code>'+esc(d.hallado)+'</code></div>';
     if(d.que_hacer) h+='<div class="q"><b>Qué hacer:</b> '+esc(d.que_hacer)+'</div>';
     return h+'</div>';
-  }).join('')+'<div class="pie">Corrige y guarda: se recalcula, y la marca se va si ya cuadra.</div>';
+  }).join('')+'<div class="pie">'+(EDITABLE?'Corrige y guarda: se recalcula, y la marca se va si ya cuadra.':'Corregir es de quien tiene permiso de corregir (perfil Operador); aquí sólo se consulta.')+'</div>';
   globo.classList.add('visible');
   const r=td.getBoundingClientRect(), w=globo.offsetWidth;
   let left=window.scrollX+r.left; if(left+w>window.scrollX+window.innerWidth-8) left=Math.max(8,window.scrollX+window.innerWidth-w-8);
