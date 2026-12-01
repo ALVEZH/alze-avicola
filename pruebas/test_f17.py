@@ -63,11 +63,11 @@ def test_la_celda_ilegible_lleva_su_duda_y_que_hacer(una_celda_ilegible):
 
 
 def test_v2_apunta_al_renglon_total_de_su_columna(una_celda_ilegible):
-    """Con una celda «?» en yema, V2 no puede comprobar esa columna y lo dice en el TOTAL de yema."""
+    """Con una celda «?» en frágil 1, V2 no puede comprobar esa columna y lo dice en el TOTAL de frágil 1."""
     with db() as cx:
         filas = cx.execute("""SELECT bloque, fila_etiqueta, campo, nivel FROM alze.validacion
-                              WHERE reporte_id=%s AND regla='V2' AND campo LIKE 'yema%%'""", (REP,)).fetchall()
-    assert filas, "V2 tenía que señalar la columna yema"
+                              WHERE reporte_id=%s AND regla='V2' AND campo LIKE 'fragil1%%'""", (REP,)).fetchall()
+    assert filas, "V2 tenía que señalar la columna frágil 1"
     assert all(b == "produccion" and f == "TOTAL" for b, f, _, _ in filas), filas
 
 
