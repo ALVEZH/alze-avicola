@@ -263,7 +263,8 @@ def test_linea_y_segunda_sobre_lo_desglosado_y_lo_que_falta_se_nombra():
 def test_una_postura_imposible_es_dudosa_y_no_decide_el_estado():
     """S03 caseta 2 el 20-nov-2026: 482 % por una hoja mal leída (crítica, 2.ª vuelta, B2)."""
     d1, d2 = date(2026, 11, 19), date(2026, 11, 20)
-    u = [_fila(d1, "S03", "2", 29000, 36000, 85), _fila(d2, "S03", "2", 17280, 3584, 85)]   # 482 %
+    # 80.56 % contra un STD de 92 (más de 5 puntos abajo: por debajo); al día siguiente 482 %
+    u = [_fila(d1, "S03", "2", 29000, 36000, 92), _fila(d2, "S03", "2", 17280, 3584, 92)]
     s, t = cierre.contra_estandar(u, [d1, d2], 360, 5, {}, postura_max=100)
     c = s[0]["casetas"][0]
     assert c["dias"][d2]["dudosa"] is True and c["dias"][d2]["estado"] == "sin_referencia"
