@@ -183,10 +183,34 @@ def test_excel_se_lee():
 
 # -------------------------------------------------- P-03: la curva completa
 def test_p03_curva_completa_en_un_archivo():
-    """El caso real: cargar la curva Hy-Line W-80 de semana 18 a 100."""
+    """
+    El caso real: cargar la curva Hy-Line W-80 de semana 18 a 100.
+
+    Desde el 30-nov-2026 la curva real de Hy-Line ya está en alze.estandar (F17). Esta prueba la
+    pisaba —la importación ACTUALIZA las semanas que existen y les pone su fuente— y después la
+    borraba por esa fuente: corrida en producción, se llevaba las 82 semanas de verdad. Ahora
+    guarda lo que había y lo devuelve al terminar, pase lo que pase.
+    """
     c, _ = entrar("pr_oper")
     with db() as cx:
-        cx.execute("DELETE FROM alze.estandar WHERE raza='hyline_w80' AND fuente='carga masiva de prueba'")
+        cur = cx.execute("SELECT * FROM alze.estandar WHERE raza='hyline_w80' AND semana BETWEEN 18 AND 100")
+        columnas = [d.name for d in cur.description]
+        respaldo = cur.fetchall()
+        cx.execute("DELETE FROM alze.estandar WHERE raza='hyline_w80' AND semana BETWEEN 18 AND 100")
+    try:
+        _curva_completa(c)
+    finally:
+        with db() as cx:
+            cx.execute("DELETE FROM alze.estandar WHERE raza='hyline_w80' AND semana BETWEEN 18 AND 100")
+            for fila in respaldo:
+                cx.execute(f"INSERT INTO alze.estandar ({','.join(columnas)}) "
+                           f"VALUES ({','.join(['%s'] * len(columnas))})", fila)
+            n = cx.execute("SELECT count(*) FROM alze.estandar WHERE raza='hyline_w80' "
+                           "AND semana BETWEEN 18 AND 100").fetchone()[0]
+        assert n == len(respaldo), f"La curva real no quedó como estaba: {n} contra {len(respaldo)}"
+
+
+def _curva_completa(c):
     lineas = ["raza,semana,pct_postura,consumo_g_ave_dia,fuente"]
     for sem in range(18, 101):
         # el CHECK de la tabla exige 0..100: la curva se topa en 96
