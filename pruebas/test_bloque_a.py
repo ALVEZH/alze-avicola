@@ -323,13 +323,23 @@ def test_auditoria_registra_los_accesos():
 
 
 def test_auditoria_no_guarda_secretos():
+    """
+    La llave de la API no debe salir en la auditoría. Y la prueba no debe llevarse la llave real:
+    el 1-dic-2026 la suite de producción dejó modelo.api_key en NULL (escrita cuando no había llave,
+    como H50 con el token del webhook) y la lectura de fotos se quedó sin API. Guarda y devuelve.
+    """
     c, _ = entrar("pr_root")
-    c.post("/configuracion", data={"cfg:modelo.api_key": "sk-secreto-de-prueba-123"},
-           follow_redirects=False)
     with db() as cx:
-        filas = cx.execute("""SELECT antes::text, despues::text FROM app.auditoria
-                              WHERE entidad='configuracion' AND llave='modelo.api_key'""").fetchall()
-        cx.execute("UPDATE app.configuracion SET valor=NULL WHERE clave='modelo.api_key'")
+        previa = cx.execute("SELECT valor FROM app.configuracion WHERE clave='modelo.api_key'").fetchone()[0]
+    try:
+        c.post("/configuracion", data={"cfg:modelo.api_key": "sk-secreto-de-prueba-123"},
+               follow_redirects=False)
+        with db() as cx:
+            filas = cx.execute("""SELECT antes::text, despues::text FROM app.auditoria
+                                  WHERE entidad='configuracion' AND llave='modelo.api_key'""").fetchall()
+    finally:
+        with db() as cx:
+            cx.execute("UPDATE app.configuracion SET valor=%s WHERE clave='modelo.api_key'", (previa,))
     for a, d in filas:
         assert "sk-secreto-de-prueba-123" not in (a or "")
         assert "sk-secreto-de-prueba-123" not in (d or "")
