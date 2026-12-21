@@ -104,8 +104,8 @@ def _borrar_usuario(cx, usuario):
     if not fila:
         return
     uid = fila["usuario_id"]
-    cx.execute("UPDATE app.auditoria SET usuario_id=NULL, usuario_txt=COALESCE(usuario_txt,%s) "
-               "WHERE usuario_id=%s", (usuario, uid))
+    # La bitácora no se toca (plan de alertas, fase 3: la aplicación ya no puede cambiarla). Al borrar el usuario,
+    # su llave ahí se vuelve NULL sola (ON DELETE SET NULL) y el nombre queda en usuario_txt.
     for tabla, campo in (("app.configuracion", "actualizado_por"),
                          ("app.importacion", "usuario_id"),
                          ("app.usuario", "creado_por"),

@@ -1,0 +1,44 @@
+{# Pedazo de HTML para el panel «Historia de este número» de la hoja (plan de alertas, fase 3). No extiende base. #}
+{# en el lenguaje de la hoja: «caseta 3», «envase CAJA TIPO A»; el renglón TOTAL se queda como renglón #}
+{% set donde = ('renglón ' ~ (etiqueta or '—')) if (not etiqueta or (etiqueta|string|upper) == 'TOTAL')
+   else (('envase ' if titulo == 'Envases' else 'caseta ') ~ etiqueta) %}
+<p style="margin:0 0 4px"><b>{{ titulo }} · {{ donde }} · {{ columna }}</b></p>
+<p style="margin:0">Hoy dice <code style="font-size:16px">{{ hoy if hoy not in (none, '') else 'vacío' }}</code>
+{% if leido != hoy %} · la máquina leyó <code>{{ leido if leido not in (none, '') else 'vacío' }}</code>{% endif %}</p>
+
+<h4>En la foto</h4>
+<p class="ayuda" style="margin:0">La lectura no guarda en qué parte de la foto está cada casilla, así que aquí no hay
+recorte. Búscala en la foto de la hoja: bloque <b>{{ titulo }}</b>, <b>{{ donde }}</b>, columna
+<b>{{ columna }}</b>.{% if rep %} <a href="#" onclick="if(typeof foto!=='undefined'){foto.abrir()};return false">Abrir la foto</a>.{% endif %}</p>
+
+<h4>Lo que leyó la máquina</h4>
+{% if lecturas %}<ol>{% for l in lecturas %}<li>{{ l.cuando }} ·
+  {% if l.coinciden %}{% if l.veces and l.veces > 1 %}las {{ l.veces }} lecturas coincidieron{% else %}una sola lectura{% endif %}
+  {% else %}no coincidieron: lectura 1 <code>{{ l.a if l.a not in (none, '') else 'vacío' }}</code>, lectura 2
+  <code>{{ l.b if l.b not in (none, '') else 'vacío' }}</code>{% endif %}</li>{% endfor %}</ol>
+{% else %}<p class="ayuda" style="margin:0">No hay lecturas guardadas de esta hoja (se cargó a mano o de un Excel).</p>{% endif %}
+
+<h4>Correcciones</h4>
+{% if correcciones %}<ol>{% for c in correcciones %}<li>{{ c.cuando }} · <b>{{ c.corregido_por }}</b>:
+  <code>{{ c.valor_anterior if c.valor_anterior not in (none, '') else 'vacío' }}</code> →
+  <code>{{ c.valor_nuevo if c.valor_nuevo not in (none, '') else 'vacío' }}</code>{% if c.motivo %} · {{ c.motivo }}{% endif %}
+  {% if c.origen and c.origen != 'control_produccion' %}<span class="ayuda" style="display:inline">({{ c.origen|replace('_', ' ') }})</span>{% endif %}</li>{% endfor %}</ol>
+{% else %}<p class="ayuda" style="margin:0">Nadie la ha corregido.</p>{% endif %}
+
+<h4>Marcas de esta casilla</h4>
+{% if marcas %}<ol>{% for m in marcas %}<li>{{ m.mensaje }} <span class="ayuda" style="display:inline">({{ m.regla }})</span><br>
+  {% if m.resuelta %}cerrada{% if m.resuelta_por %} por <b>{{ m.resuelta_por }}</b>{% endif %}{% if m.cuando %} el {{ m.cuando }}{% endif %}
+  {% if m.causa %} · <b>{{ m.causa }}</b>{% endif %}{% if m.nota_resolucion %} · «{{ m.nota_resolucion }}»{% endif %}
+  {% if m.valor_antes is not none and m.valor_antes != m.valor_despues %} · <code>{{ m.valor_antes }}</code> → <code>{{ m.valor_despues }}</code>{% endif %}
+  {% else %}<b>abierta</b>{% endif %}</li>{% endfor %}</ol>
+{% else %}<p class="ayuda" style="margin:0">Ninguna.</p>{% endif %}
+
+{% if ciegos %}<h4>Cotejo a ciegas</h4><ol>{% for c in ciegos %}<li>{{ c.cuando }} · <b>{{ c.quien }}</b> vio
+  <code>{{ c.leido if c.leido not in (none, '') else 'vacío' }}</code> en la foto:
+  {% if c.coincide %}coincide con lo guardado{% else %}lo guardado era <code>{{ c.guardado if c.guardado not in (none, '') else 'vacío' }}</code>{% endif %}</li>{% endfor %}</ol>{% endif %}
+
+<h4>Firma y reaperturas de la hoja</h4>
+{% if firmas or reaperturas %}<ol>
+  {% for f in firmas %}<li>{{ f.cuando }} · {{ f.resultado|replace('_', ' ') }} por <b>{{ f.validado_por }}</b>{% if f.sin_resolver %} · con {{ f.sin_resolver }} sin resolver{% endif %}</li>{% endfor %}
+  {% for r in reaperturas %}<li>{{ r.cuando }} · reabierta por <b>{{ r.usuario_txt }}</b>{% if r.nota %} · {{ r.nota }}{% endif %}</li>{% endfor %}
+</ol>{% else %}<p class="ayuda" style="margin:0">Sin firmar.</p>{% endif %}

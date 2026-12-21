@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block titulo %}Cotejo a ciegas · {{ rep.reporte_id }}{% endblock %}{% block cuerpo %}
+<p class="ayuda"><a href="/validacion/{{ rep.reporte_id }}{% if dia %}?dia={{ dia }}{% endif %}">{{ rep.reporte_id }}</a> / cotejo a ciegas</p>
+<h1>Cotejo a ciegas · {{ rep.reporte_id }}</h1>
+<div class="tarjeta">
+<p style="margin-top:0">Antes de firmar, el sistema escogió al azar <b>{{ muestra.casillas|length }}</b> casilla(s) de esta
+hoja. Busca cada una en la foto y escribe <b>lo que ves en el papel</b>. Aquí no se muestra lo que leyó la máquina: la
+idea es que lo mires tú, sin que te lo sugiera.</p>
+<p class="ayuda">Si en el papel la casilla está vacía o tiene una raya, déjala vacía. Si coincide con lo guardado, ya
+puedes firmar. Si no coincide, la casilla se vuelve azul en la hoja y la firma espera a que la revises.</p>
+<form method="post" action="/validacion/{{ rep.reporte_id }}/ciego" autocomplete="off">
+  <input type="hidden" name="cotejo_id" value="{{ muestra.cotejo_id }}">
+  {% if dia %}<input type="hidden" name="dia" value="{{ dia }}">{% endif %}
+  {% for x in muestra.casillas %}
+  <div class="ciego-casilla">
+    <label for="r{{ loop.index0 }}" style="text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink)">
+      {% set et = x.etiqueta or x.fila %}
+      <b>{{ x.titulo }}</b> · {{ 'renglón' if (et|string|upper) == 'TOTAL' else ('envase' if x.titulo == 'Envases' else 'caseta') }}
+      <b>{{ et }}</b> · columna <b>{{ x.columna }}</b></label>
+    <input id="r{{ loop.index0 }}" name="r{{ loop.index0 }}" inputmode="decimal"{% if loop.first %} autofocus{% endif %}>
+  </div>
+  {% endfor %}
+  <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
+    <button>Comparar con lo guardado</button>
+    <a class="boton sec" href="/imagen/{{ rep.reporte_id }}" target="_blank" rel="noopener">Abrir la foto en otra ventana</a>
+  </div>
+</form>
+</div>
+<div class="tarjeta" style="padding:8px">
+  <img src="/imagen/{{ rep.reporte_id }}" alt="Foto de la hoja {{ rep.reporte_id }}" style="width:100%;height:auto;display:block">
+</div>
+{% endblock %}

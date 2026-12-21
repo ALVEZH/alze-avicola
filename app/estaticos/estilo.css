@@ -219,3 +219,14 @@ padding:2px 7px;border-radius:3px;white-space:nowrap}
 #globo .cerrar .err{color:var(--cr);font-size:12px;margin-top:4px;font-weight:600}
 div.nota-bloque.duda{cursor:help}
 div.nota-bloque.duda:focus{outline:2px solid var(--ac);outline-offset:1px}
+/* fase 3: historia de una casilla, panel al costado */
+aside.historia{position:fixed;top:64px;right:12px;bottom:12px;width:min(420px,calc(100vw - 24px));overflow:auto;z-index:60;
+background:var(--sup);border:1px solid var(--rule);border-radius:10px;box-shadow:var(--sh);padding:0 14px 14px}
+aside.historia.oculta{display:none}
+aside.historia .cab{position:sticky;top:0;background:var(--sup);display:flex;justify-content:space-between;align-items:center;
+padding:12px 0 8px;border-bottom:1px solid var(--rule);margin-bottom:8px}
+aside.historia h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+aside.historia ol{margin:0;padding-left:18px}aside.historia li{margin:0 0 6px}
+#globo button.hist{margin:8px 0 0}
+.ciego-casilla{display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule)}
+.ciego-casilla input{font-size:20px;min-height:44px;text-align:right}

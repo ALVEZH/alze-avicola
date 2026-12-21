@@ -44,7 +44,7 @@ def limpiar(cx):
     cx.execute(f"UPDATE app.usuario SET creado_por=NULL WHERE creado_por IN {ids}",
                (list(USUARIOS),))
     cx.execute(f"DELETE FROM app.sesion WHERE usuario_id IN {ids}", (list(USUARIOS),))
-    cx.execute(f"DELETE FROM app.auditoria WHERE usuario_id IN {ids}", (list(USUARIOS),))
+    # La bitácora no se borra (plan de alertas, fase 3): al borrar el usuario su llave ahí se vuelve NULL sola.
     cx.execute("DELETE FROM app.usuario WHERE usuario = ANY(%s)", (list(USUARIOS),))
 
 

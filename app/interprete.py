@@ -1146,6 +1146,15 @@ def guardar(resultado: dict, procesado_por="interprete"):
         if previo and previo["estado"] == "validado":
             return {"ok": False, "motivo": f"El reporte {reporte_id} ya está validado: "
                                            "no se sobrescribe."}
+        # Lo corregido a mano no se pisa (plan de alertas, fase 3): volver a leer la foto reescribe la hoja entera y
+        # dejaba las correcciones sólo en alze.correccion, con la hoja de vuelta en lo que leyó la máquina.
+        if previo:
+            hechas = cx.execute("SELECT count(*) n FROM alze.correccion WHERE llave LIKE %s",
+                                (f"{reporte_id}|%",)).fetchone()["n"]
+            if hechas:
+                return {"ok": False, "motivo": f"El reporte {reporte_id} tiene {hechas} casilla(s) corregidas a "
+                                               "mano: volver a leer la foto las borraría. No se sobrescribe; lo "
+                                               "que falte se corrige en el cotejo."}
         # Otra foto ya es ese reporte: o es la misma hoja reenviada, o a una de
         # las dos se le leyó mal la sección o la fecha. Se aparta en vez de
         # pisar: el 31-oct la 1439 (S11 leída S01) pisó a la 1438 (S01 del 13-oct).

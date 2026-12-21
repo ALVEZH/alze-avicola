@@ -292,12 +292,18 @@ def test_con_el_candado_apagado_firma_y_ya_no_cierra_nada_sola():
     abiertas_antes = abiertas()
     with db() as cx:
         cx.execute("UPDATE app.configuracion SET valor='false' WHERE clave='cotejo.firma_exige_resolver'")
+        # desde la fase 3 la firma pide además el cotejo a ciegas: aquí se prueba sólo el candado (muestra en 0;
+        # el cotejo a ciegas tiene su propia prueba, test_bitacora_y_ciego.py)
+        ciego = cx.execute("SELECT valor FROM app.configuracion WHERE clave='cotejo.muestra_ciega'").fetchone()
+        cx.execute("UPDATE app.configuracion SET valor='0' WHERE clave='cotejo.muestra_ciega'")
     try:
         r = post("oper", f"/validacion/{H}/dictamen", {"resultado": "aprobado", "observaciones": "ensayo f22"})
         assert "Dictamen registrado" in destino(r), destino(r)
     finally:
         with db() as cx:
             cx.execute("UPDATE app.configuracion SET valor='true' WHERE clave='cotejo.firma_exige_resolver'")
+            if ciego:
+                cx.execute("UPDATE app.configuracion SET valor=%s WHERE clave='cotejo.muestra_ciega'", (ciego["valor"],))
     assert estado() == "validado"
     assert abiertas() == abiertas_antes, "Firmar cerró marcas solo («Cerrada al firmar el reporte»)"
     with db() as cx:

@@ -1691,6 +1691,9 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
         candado=(exige and dudas["faltan"] > 0),
         texto_faltan=marcas.texto_faltan(dudas["cuenta"], cat),
         firma=firma, puede_reabrir=puede_reabrir, yo_firme=yo_firme,
+        ciego_n=_muestra_ciega(),
+        ciego_falta=(rep["estado"] != "validado" and "reportes.validar" in u["permisos"]
+                     and _falta_ciego(reporte_id, u)),
         motivos=todos("SELECT clave, nombre FROM app.motivo_reapertura WHERE activa ORDER BY orden, clave")
                 if puede_reabrir else [],
         correcciones=correcciones, resumen=resumen, paso=paso, dudas=dudas,
@@ -1826,6 +1829,11 @@ async def firmar(reporte_id: str, request: Request, u=Depends(requiere("reportes
         cat, _ = _catalogo_marcas()
         return RedirectResponse(f"/validacion/{reporte_id}?msg=No se firmó, {marcas.texto_faltan(cuenta, cat)}. "
                                 "Cierra cada marca con su causa, o corrige la casilla, y vuelve a firmar.", 303)
+    # Cotejo a ciegas (fase 3): antes de aprobar, quien firma escribe lo que ve en la foto en unas casillas que escoge
+    # el azar, sin ver la lectura. Devolver no lo pide. Lo revisa el servidor, como el candado.
+    if resultado != "devuelto" and _falta_ciego(reporte_id, u):
+        return RedirectResponse(f"/validacion/{reporte_id}/ciego?msg=Antes de firmar: escribe lo que ves en la foto "
+                                "en estas casillas.", 303)
     observaciones = (d.get("observaciones") or "").strip() or None
     if resultado == "devuelto" and not observaciones:
         return RedirectResponse(f"/validacion/{reporte_id}?msg="
@@ -2030,6 +2038,262 @@ async def reabrir_firmada(reporte_id: str, request: Request, u=Depends(requiere(
         firmada and firmada != huella_hoy) else ""
     return RedirectResponse(f"/validacion/{reporte_id}?msg=Hoja reabierta: vuelve a cotejo y a firma. Las cifras "
                             f"firmadas quedaron en la bitácora.{cambio}{aviso}", 303)
+
+
+# ===================================================================== plan de alertas, fase 3
+# Historia de cada número y cotejo a ciegas (21-dic-2026, W47).
+#
+# La historia de una casilla se arma SÓLO con lo que ya se guarda: la casilla hoy (alze.raw_*), lo que vieron las dos
+# lecturas cuando no coincidieron (alze.interpretacion.detalle.discrepancias), cada corrección (alze.correccion), las
+# marcas de esa casilla con su causa (alze.validacion), el cotejo a ciegas (app.cotejo_ciego) y las firmas y
+# reaperturas de la hoja (alze.validacion_control, app.auditoria). La lectura no guarda en qué parte de la foto está
+# cada casilla: el panel lo dice y señala el renglón y la columna; no inventa un recorte.
+# =====================================================================
+import secrets as _secretos
+
+
+def _hora_mx(ts):
+    if not ts:
+        return ""
+    from zoneinfo import ZoneInfo
+    try:
+        z = ZoneInfo(config("sistema.zona_horaria", "America/Mexico_City"))
+    except Exception:
+        z = ZoneInfo("America/Mexico_City")
+    t = ts.astimezone(z)
+    return f"{t.day} {MESES_ES[t.month - 1][:3]} {t.year} {t:%H:%M}"
+
+
+def _punto(texto):
+    """«produccion|3|roto1_restos» → (clave, fila, columna, bloque) o None si no es una casilla de la hoja."""
+    partes = (texto or "").split("|")
+    if len(partes) != 3 or partes[0] not in BLOQUES or not partes[1].isdigit():
+        return None
+    b = BLOQUES[partes[0]]
+    if partes[2] not in [c[0] for c in b["cols"]]:
+        return None
+    return partes[0], int(partes[1]), partes[2], b
+
+
+@app.get("/validacion/{reporte_id}/historia", response_class=HTMLResponse)
+def historia_casilla(reporte_id: str, request: Request, punto: str = "", u=Depends(requiere("reportes.ver"))):
+    """El panel «Historia de este número». Devuelve un pedazo de HTML que la hoja pone en su panel lateral."""
+    p = _punto(punto)
+    rep = uno("SELECT reporte_id, unidad_id, estado FROM alze.reporte WHERE reporte_id=%s", (reporte_id,))
+    if not rep or not p:
+        raise HTTPException(404, detail="Esa casilla no existe en esa hoja.")
+    if u["unidad_id"] and rep["unidad_id"] != u["unidad_id"]:
+        raise HTTPException(403, detail="Ese reporte es de otra unidad.")
+    clave, fila, col, b = p
+    nombre_col = dict(b["cols"])[col]
+    hoy = uno(f"SELECT {col} v, {b['etiqueta']} etiqueta FROM {b['tabla']} WHERE reporte_id=%s AND fila=%s",
+              (reporte_id, fila))
+    if hoy is None:
+        raise HTTPException(404, detail="Esa casilla no existe en esa hoja.")
+    etiqueta = hoy["etiqueta"]
+    normal = _etiqueta_normal(etiqueta)
+
+    lecturas = []
+    for i in todos("""SELECT interpretacion_id, corrida_en, modelo, lecturas, detalle->'discrepancias' d
+                      FROM alze.interpretacion WHERE reporte_id=%s ORDER BY corrida_en""", (reporte_id,)):
+        vio = None
+        for x in (i["d"] or []):
+            if (x.get("bloque") == clave and x.get("campo") == col
+                    and _etiqueta_normal(x.get("fila")) == normal):
+                vio = x
+                break
+        lecturas.append({"cuando": _hora_mx(i["corrida_en"]), "veces": i["lecturas"],
+                         "a": None if not vio else vio.get("a"), "b": None if not vio else vio.get("b"),
+                         "coinciden": vio is None})
+
+    correcciones = [dict(c, cuando=_hora_mx(c["corregido_en"])) for c in todos(
+        """SELECT valor_anterior, valor_nuevo, motivo, origen, corregido_por, corregido_en FROM alze.correccion
+           WHERE tabla=%s AND llave=%s AND campo=%s ORDER BY corregido_en""",
+        (b["tabla"], f"{reporte_id}|{fila}", col))]
+    leido = correcciones[0]["valor_anterior"] if correcciones else hoy["v"]
+
+    marcas_c = []
+    for m in todos("""SELECT v.regla, v.nivel, v.mensaje, v.resuelta, v.resuelta_por, v.resuelta_en,
+                             v.nota_resolucion, v.valor_antes, v.valor_despues, v.fila_etiqueta,
+                             c.nombre causa
+                      FROM alze.validacion v LEFT JOIN app.causa_resolucion c ON c.clave=v.causa
+                      WHERE v.reporte_id=%s AND v.bloque=%s AND v.campo=%s AND v.nivel <> 'ok'
+                      ORDER BY v.validacion_id""", (reporte_id, clave, col)):
+        if _etiqueta_normal(m["fila_etiqueta"]) == normal:
+            marcas_c.append(dict(m, cuando=_hora_mx(m["resuelta_en"])))
+
+    ciegos = []
+    for c in todos("""SELECT usuario_txt, terminado_en, casillas, respuestas, resultado FROM app.cotejo_ciego
+                      WHERE reporte_id=%s AND resultado <> 'pendiente' ORDER BY terminado_en""", (reporte_id,)):
+        for i, x in enumerate(c["casillas"] or []):
+            if x.get("bloque") == clave and x.get("fila") == fila and x.get("campo") == col:
+                r = (c["respuestas"] or [])[i] if i < len(c["respuestas"] or []) else {}
+                ciegos.append({"quien": c["usuario_txt"], "cuando": _hora_mx(c["terminado_en"]),
+                               "leido": r.get("leido"), "guardado": r.get("guardado"),
+                               "coincide": r.get("coincide")})
+
+    firmas = [dict(f, cuando=_hora_mx(f["validado_en"])) for f in todos(
+        """SELECT resultado, validado_por, validado_en, sin_resolver FROM alze.validacion_control
+           WHERE reporte_id=%s ORDER BY validado_en""", (reporte_id,))]
+    reaperturas = [dict(a, cuando=_hora_mx(a["momento"])) for a in todos(
+        """SELECT usuario_txt, momento, nota FROM app.auditoria
+           WHERE accion='reporte_reabrir' AND llave=%s ORDER BY auditoria_id""", (reporte_id,))]
+    return plantillas.TemplateResponse(request, "historia.html", {
+        "rep": rep, "titulo": b["titulo"], "etiqueta": etiqueta, "columna": nombre_col, "hoy": hoy["v"],
+        "leido": leido, "lecturas": lecturas, "correcciones": correcciones, "marcas": marcas_c,
+        "ciegos": ciegos, "firmas": firmas, "reaperturas": reaperturas})
+
+
+# ---------------------------------------------------------------- cotejo a ciegas
+def _muestra_ciega():
+    """cotejo.muestra_ciega: cuántas casillas se cotejan a ciegas antes de firmar. Es un control: si el parámetro no
+    se puede leer, se cotejan 3 (falla cerrada); sólo un 0 explícito lo apaga."""
+    try:
+        n = int(str(config("cotejo.muestra_ciega", "3")).strip())
+    except Exception:
+        return 3
+    return max(0, min(n, 20))
+
+
+def _casillas_cotejables(reporte_id):
+    """Todas las casillas de la hoja que se pueden cotejar contra la foto: las de los cuatro bloques, menos las «?»
+    (ilegibles: ésas ya son azules y se resuelven aparte)."""
+    out = []
+    for clave, b in BLOQUES.items():
+        cols = [c[0] for c in b["cols"]]
+        for f in todos(f"SELECT fila, {b['etiqueta']} etiqueta, {','.join(cols)} FROM {b['tabla']} "
+                       f"WHERE reporte_id=%s ORDER BY fila", (reporte_id,)):
+            for col, nombre in b["cols"]:
+                if str(f[col] or "").strip() == "?":
+                    continue
+                out.append({"bloque": clave, "titulo": b["titulo"], "fila": f["fila"],
+                            "etiqueta": f["etiqueta"], "campo": col, "columna": nombre})
+    return out
+
+
+def _huella_hoy(reporte_id):
+    return marcas.huella(_cifras_hoja(reporte_id))
+
+
+def _falta_ciego(reporte_id, u):
+    """True si quien firma todavía no coteja a ciegas ESTAS cifras (con la muestra en coincide). Si algo falla al
+    revisarlo, falta (falla cerrada)."""
+    if _muestra_ciega() <= 0:
+        return False
+    try:
+        return not uno("""SELECT 1 FROM app.cotejo_ciego WHERE reporte_id=%s AND usuario_id=%s
+                          AND resultado='coincide' AND huella_cifras=%s LIMIT 1""",
+                       (reporte_id, u["usuario_id"], _huella_hoy(reporte_id)))
+    except Exception:
+        return True
+
+
+def _igual_ciego(leido, guardado):
+    """Lo escrito a ciegas contra lo guardado. Vacío, raya y «=» valen nada (lectura.marcas_nada); los números se
+    comparan como números (1,200 = 1200 = 1200.0); lo demás, sin espacios y sin distinguir mayúsculas."""
+    from normalizador import RAYAS
+
+    def limpio(v):
+        v = "" if v is None else str(v).strip()
+        return "" if v in RAYAS else v.replace(" ", "")
+
+    a, b = limpio(leido), limpio(guardado)
+    if a == b:
+        return True
+    try:
+        return float(a.replace(",", "")) == float(b.replace(",", ""))
+    except ValueError:
+        return a.upper() == b.upper()
+
+
+@app.get("/validacion/{reporte_id}/ciego", response_class=HTMLResponse)
+def ver_ciego(reporte_id: str, request: Request, dia: str = None, u=Depends(requiere("reportes.validar"))):
+    rep = uno("SELECT reporte_id, unidad_id, estado FROM alze.reporte WHERE reporte_id=%s", (reporte_id,))
+    if not rep:
+        raise HTTPException(404, detail="Ese reporte no existe.")
+    if u["unidad_id"] and rep["unidad_id"] != u["unidad_id"]:
+        raise HTTPException(403, detail="Ese reporte es de otra unidad.")
+    sufijo = f"&dia={dia}" if _fecha_o_none(dia or "") else ""
+    if rep["estado"] == "validado":
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=Esta hoja ya está firmada.{sufijo}", 303)
+    n = _muestra_ciega()
+    if n <= 0:
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=El cotejo a ciegas está apagado "
+                                f"(Configuración → Cotejo).{sufijo}", 303)
+    huella = _huella_hoy(reporte_id)
+    muestra = uno("""SELECT * FROM app.cotejo_ciego WHERE reporte_id=%s AND usuario_id=%s AND resultado='pendiente'
+                     AND huella_cifras=%s ORDER BY cotejo_id DESC LIMIT 1""",
+                  (reporte_id, u["usuario_id"], huella))
+    if not muestra:
+        todas = _casillas_cotejables(reporte_id)
+        if not todas:
+            return RedirectResponse(f"/validacion/{reporte_id}?msg=La hoja no tiene casillas que cotejar.{sufijo}",
+                                    303)
+        # El azar decide cuáles; nadie sabe antes qué casillas van a salir.
+        elegidas = _secretos.SystemRandom().sample(todas, min(n, len(todas)))
+        muestra = uno("""INSERT INTO app.cotejo_ciego (reporte_id,usuario_id,usuario_txt,huella_cifras,casillas)
+                         VALUES (%s,%s,%s,%s,%s::jsonb) RETURNING *""",
+                      (reporte_id, u["usuario_id"], u["usuario"], huella, json.dumps(elegidas)))
+    return plantillas.TemplateResponse(request, "ciego.html", ctx(
+        request, u, rep=rep, muestra=muestra, dia=dia if sufijo else None))
+
+
+@app.post("/validacion/{reporte_id}/ciego")
+async def guardar_ciego(reporte_id: str, request: Request, u=Depends(requiere("reportes.validar"))):
+    rep = uno("SELECT reporte_id, unidad_id, estado FROM alze.reporte WHERE reporte_id=%s", (reporte_id,))
+    if not rep:
+        raise HTTPException(404, detail="Ese reporte no existe.")
+    if u["unidad_id"] and rep["unidad_id"] != u["unidad_id"]:
+        raise HTTPException(403, detail="Ese reporte es de otra unidad.")
+    d = await request.form()
+    dia = d.get("dia") or ""
+    sufijo = f"&dia={dia}" if _fecha_o_none(dia) else ""
+    if rep["estado"] == "validado":
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=Esta hoja ya está firmada.{sufijo}", 303)
+    try:
+        cid = int(d.get("cotejo_id") or 0)
+    except ValueError:
+        cid = 0
+    muestra = uno("""SELECT * FROM app.cotejo_ciego WHERE cotejo_id=%s AND reporte_id=%s AND usuario_id=%s
+                     AND resultado='pendiente'""", (cid, reporte_id, u["usuario_id"]))
+    if not muestra:
+        return RedirectResponse(f"/validacion/{reporte_id}/ciego?msg=Ese cotejo ya no está abierto; aquí va uno "
+                                f"nuevo.{sufijo}", 303)
+    if muestra["huella_cifras"] != _huella_hoy(reporte_id):
+        return RedirectResponse(f"/validacion/{reporte_id}/ciego?msg=La hoja cambió mientras cotejabas: aquí va "
+                                f"una muestra nueva.{sufijo}", 303)
+    respuestas, malas = [], 0
+    for i, x in enumerate(muestra["casillas"]):
+        b = BLOQUES[x["bloque"]]
+        actual = uno(f"SELECT {x['campo']} v FROM {b['tabla']} WHERE reporte_id=%s AND fila=%s",
+                     (reporte_id, x["fila"]))
+        guardado = None if actual is None else actual["v"]
+        leido = (d.get(f"r{i}") or "").strip()
+        ok = _igual_ciego(leido, guardado)
+        respuestas.append({"leido": leido, "guardado": guardado, "coincide": ok})
+        if not ok:
+            malas += 1
+            ejecutar("""INSERT INTO alze.validacion (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,
+                                                     valor_hallado,bloque,fila_etiqueta,campo)
+                        VALUES (%s,'CC','warn',%s,%s,%s,%s,%s,%s,%s)""",
+                     (reporte_id, f"{x['etiqueta'] or x['fila']} · {x['columna']}",
+                      f"En el cotejo a ciegas, {u['usuario']} vio «{leido or 'vacío'}» en la foto; lo guardado es "
+                      f"«{guardado if guardado not in (None, '') else 'vacío'}»",
+                      leido, guardado, x["bloque"], x["etiqueta"], x["campo"]))
+    resultado = "difiere" if malas else "coincide"
+    ejecutar("""UPDATE app.cotejo_ciego SET respuestas=%s::jsonb, resultado=%s, terminado_en=now()
+                WHERE cotejo_id=%s""", (json.dumps(respuestas), resultado, cid))
+    auditar(u, "cotejo_ciego", "reporte", reporte_id,
+            despues={"resultado": resultado, "casillas": [
+                {"bloque": x["bloque"], "renglon": x["etiqueta"], "campo": x["campo"], **r}
+                for x, r in zip(muestra["casillas"], respuestas)]}, ip=ip_de(request))
+    n = len(respuestas)
+    if malas:
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=Cotejo a ciegas: {malas} de {n} casilla(s) no "
+                                "coinciden con lo guardado y quedaron en azul. Revísalas contra la foto; la firma "
+                                f"espera.{sufijo}", 303)
+    return RedirectResponse(f"/validacion/{reporte_id}?msg=Cotejo a ciegas: las {n} casillas coinciden con la foto. "
+                            f"Ya puedes firmar.{sufijo}", 303)
 
 
 # ===================================================================== B4
@@ -3031,6 +3295,8 @@ def ver_dia(fecha: str, request: Request, u=Depends(requiere("reportes.ver"))):
         fotos_sin_leer=fotos_sin_leer,
         siguiente=_siguiente_pendiente(dia, u["unidad_id"]),
         con_marcas=con_marcas if exige else [], exige_resolver=exige,
+        sin_ciego=[r for r in reportes if r["estado"] != "validado" and "reportes.validar" in u["permisos"]
+                   and _falta_ciego(r["reporte_id"], u)],
         exigir_cotejo=(config("flujo.exigir_cotejo", "true") == "true"),
         personas=todos("""SELECT persona_id, nombre, tipo FROM app.persona
                           WHERE activa ORDER BY nombre"""),
@@ -3115,6 +3381,13 @@ async def cerrar_dia(fecha: str, request: Request, u=Depends(requiere("reportes.
         return RedirectResponse(
             f"/dia/{dia}?msg=No se firmó: {len(con_marcas)} hoja(s) tienen puntos sin resolver, {lista}. "
             "Ábrelas, cierra cada marca con su causa y vuelve a cerrar el día.", 303)
+    # Y el cotejo a ciegas (fase 3), hoja por hoja, de quien cierra el día.
+    sin_ciego = [r for r in por_firmar if _falta_ciego(r["reporte_id"], u)]
+    if sin_ciego:
+        lista = ", ".join(r["unidad_id"] for r in sin_ciego)
+        return RedirectResponse(
+            f"/dia/{dia}?msg=No se firmó: falta tu cotejo a ciegas en {len(sin_ciego)} hoja(s), {lista}. Abre cada "
+            "una y pulsa «Cotejo a ciegas»; después vuelve a cerrar el día.", 303)
 
     persona_id = d.get("persona_id") or None
     persona_id = int(persona_id) if persona_id else None
