@@ -6,4 +6,15 @@
 <td>{% if c.filas %}<span class="eti ok">cargado</span>{% else %}<span class="eti er">vacío</span>{% endif %}</td>
 <td style="text-align:right"><a class="boton sec mini" href="/catalogos/{{ c.clave }}">Abrir</a></td>
 </tr>{% endfor %}</tbody></table></div>
+
+{% if nacimiento %}
+<div class="grupo" id="nacimiento"><span class="fig m-catalogo" style="background:var(--m-catalogo);border-radius:4px" aria-hidden="true">{{ marcas_cat.catalogo.simbolo }}</span> Fecha de nacimiento que cambia entre hojas</div>
+<p class="ayuda">{{ marcas_cat.catalogo.descripcion }} La edad que escribe la granja, restada a la fecha de cada hoja,
+no da siempre el mismo día de nacimiento. Se corrige en el censo de <a href="/catalogos/parvadas">Parvadas</a>
+(fecha de nacimiento) o se confirma con la granja; mientras, no detiene la firma de ninguna hoja.</p>
+<div class="tabla"><table><thead><tr><th>Sección</th><th>Caseta</th><th class="n">Hojas donde sale</th><th>Desde</th><th>Hasta</th></tr></thead><tbody>
+{% for n in nacimiento %}<tr><td><b>{{ n.unidad }}</b></td><td>{{ n.caseta }}</td><td class="n">{{ n.hojas }}</td>
+<td class="ayuda">{{ n.desde.strftime('%d/%m/%Y') }}</td><td class="ayuda">{{ n.hasta.strftime('%d/%m/%Y') }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% elif nacimiento is not none %}<p class="ayuda">Ninguna parvada tiene fecha de nacimiento distinta entre hojas.</p>{% endif %}
 {% endblock %}

@@ -121,17 +121,58 @@ align-items:center;flex-wrap:wrap}
 .barra-cotejo .conteo b{font-weight:650}
 .barra-cotejo .conteo .er{color:var(--cr)}.barra-cotejo .conteo .wa{color:var(--wa)}
 td.duda{position:relative;padding-left:16px}
-td.duda::before{content:"";position:absolute;left:4px;top:50%;transform:translateY(-50%);
-width:8px;height:8px;border-radius:50%;background:var(--faint)}
-td.duda.er::before{background:var(--cr)}
-td.duda.wa::before{background:var(--wa)}
-td.duda.gr::before{background:var(--faint)}
-td.duda.er input.celda{border-color:var(--cr);background:var(--ac2)}
-td.duda.wa input.celda{border-color:var(--wa);background:var(--wa2)}
-td.duda.gr input.celda{border-style:dashed}
+/* Plan de alertas, fase 1 (21-dic-2026): el color sale del ORIGEN —lectura, papel, rango— y no del nivel. Cada color
+   lleva su figura y su texto (WCAG 1.4.1): círculo «?», triángulo «≠», cuadro «↕». Los valores salen de app.color_marca:
+   base.html los pone como variables --m-<origen>, --m-<origen>-fondo y --m-<origen>-texto. */
+td.duda::before{content:attr(data-fig);position:absolute;left:2px;top:50%;transform:translateY(-50%);
+width:13px;height:13px;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;
+line-height:1;color:#fff;border-radius:50%;background:var(--faint)}
+td.duda.m-lectura::before{background:var(--m-lectura);border-radius:50%}
+td.duda.m-papel::before{background:var(--m-papel);border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%);
+width:15px;padding-top:4px;font-size:8.5px}
+td.duda.m-rango::before{background:var(--m-rango);border-radius:3px}
+td.duda.m-gris::before{background:var(--faint);content:"";width:8px;height:8px;left:4px}
+td.duda.m-lectura{background:var(--m-lectura-fondo)}
+td.duda.m-papel{background:var(--m-papel-fondo)}
+td.duda.m-rango{background:var(--m-rango-fondo)}
+td.duda.m-lectura input.celda{border-color:var(--m-lectura);border-width:2px}
+td.duda.m-papel input.celda{border-color:var(--m-papel);border-width:2px}
+td.duda.m-rango input.celda{border-color:var(--m-rango);border-width:2px}
+td.duda.m-gris input.celda{border-style:dashed}
+tr.duda-fila.m-lectura>td:first-child{box-shadow:inset 4px 0 0 var(--m-lectura)}
+tr.duda-fila.m-papel>td:first-child{box-shadow:inset 4px 0 0 var(--m-papel)}
+tr.duda-fila.m-rango>td:first-child{box-shadow:inset 4px 0 0 var(--m-rango)}
+.nota-bloque.m-lectura{border-color:var(--m-lectura);background:var(--m-lectura-fondo);color:var(--m-lectura-texto)}
+.nota-bloque.m-papel{border-color:var(--m-papel);background:var(--m-papel-fondo);color:var(--m-papel-texto)}
+.nota-bloque.m-rango{border-color:var(--m-rango);background:var(--m-rango-fondo);color:var(--m-rango-texto)}
+.nota-bloque.m-gris{border-color:var(--faint);background:var(--sup2)}
+/* las figuras sueltas: leyenda, globo, bandeja y menú */
+.fig{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;font-size:11px;
+font-weight:800;color:#fff;vertical-align:middle;flex:none;line-height:1}
+.fig.m-lectura{background:var(--m-lectura);border-radius:50%}
+.fig.m-papel{background:var(--m-papel);clip-path:polygon(50% 0,100% 100%,0 100%);width:20px;padding-top:5px;font-size:9.5px}
+.fig.m-rango{background:var(--m-rango);border-radius:4px}
+.fig.m-firma{background:var(--m-firma);border-radius:4px}
+.fig.m-patron{background:var(--m-patron);border-radius:4px}
+.fig svg{width:12px;height:12px}
+.marca-n{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:650;white-space:nowrap}
+.marca-n.m-lectura{color:var(--m-lectura-texto)}.marca-n.m-papel{color:var(--m-papel-texto)}
+.marca-n.m-rango{color:var(--m-rango-texto)}
+/* el globito rojo: lo que falta para poder firmar la hoja */
+.globito{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 9px 2px 7px;font-weight:750;
+font-size:13px;color:#fff;background:var(--m-firma);line-height:1.5;white-space:nowrap}
+.globito svg{width:12px;height:12px}
+.globito.chico{font-size:11px;padding:0 6px 0 5px;margin-left:5px}
+.leyenda-marcas{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:13px;color:var(--soft)}
+.leyenda-marcas .item{display:inline-flex;align-items:center;gap:6px}
+#globo .cab-marca{display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:2px}
+#globo .dif{font-size:12.5px;margin-top:3px}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) td.duda.m-lectura,:root:not([data-theme=light]) td.duda.m-papel,
+:root:not([data-theme=light]) td.duda.m-rango{background:transparent}
+:root:not([data-theme=light]) .nota-bloque.m-lectura,:root:not([data-theme=light]) .nota-bloque.m-papel,
+:root:not([data-theme=light]) .nota-bloque.m-rango{background:var(--sup2);color:var(--ink)}
+:root:not([data-theme=light]) .marca-n{color:var(--ink)}}
 td.duda:focus{outline:2px solid var(--ac);outline-offset:-2px}
-tr.duda-fila>td:first-child{box-shadow:inset 3px 0 0 var(--cr)}
-tr.duda-fila.wa>td:first-child{box-shadow:inset 3px 0 0 var(--wa)}
 input.celda.tocada{border-color:var(--ok);background:var(--ok2)}
 .nota-bloque{font-size:13px;color:var(--soft);margin:-10px 0 14px;padding:8px 12px;border-left:3px solid var(--wa);
 background:var(--wa2);border-radius:0 6px 6px 0}
