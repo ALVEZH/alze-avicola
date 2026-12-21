@@ -524,12 +524,12 @@ def validar(reportes=None):
                 except Exception as exc:
                     m.anota(codigo, "error", "motor",
                             f"La regla falló al ejecutarse: {str(exc)[:120]}")
-            # V12 lo levanta el normalizador y R5 la doble lectura; aqui solo se
+            # V12 lo levanta el normalizador, R5 la doble lectura y CC el cotejo a ciegas; aqui solo se
             # conservan. Borrar R5 aqui escondia las celdas en duda en cuanto la
             # lectura se normalizaba (pasó con la hoja 26-10-18-S09: 19 marcas, 0 en pantalla).
             cx.execute("""DELETE FROM alze.validacion
                           WHERE reporte_id=%s AND NOT resuelta
-                            AND regla NOT IN ('V12','R5')""", (rep,))
+                            AND regla NOT IN ('V12','R5','CC')""", (rep,))
             for r in m.resultados:
                 # Una marca que alguien ya cerró con su causa no se vuelve a abrir si el hallazgo es EL MISMO
                 # (misma regla, mismo lugar, mismas cifras). Si las cifras cambiaron, sí: es otro hallazgo. Antes

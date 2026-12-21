@@ -65,7 +65,8 @@ corregirlas, alguien distinto de quien firmó la reabre.
   <span class="item"><span class="fig" style="background:var(--faint);width:9px;height:9px;border-radius:50%" aria-hidden="true"></span>No se pudo comprobar</span>
 </div>
 <p class="ayuda">Una celda vacía en el papel cuenta como <b>0</b>. Cada casilla marcada dice, al pasar el mouse o al
-pararte en ella, qué se midió, contra qué y qué hacer. Si una casilla tiene varias marcas, manda la primera en este
+pararte en ella, qué se midió, contra qué y qué hacer. <b>Doble clic en cualquier casilla</b> (o Alt+H parado en ella):
+de dónde salió ese número, quién lo cambió y por qué. Si una casilla tiene varias marcas, manda la primera en este
 orden: {% for k in ('lectura','papel','rango') %}{{ marcas_cat[k].nombre|lower }}{{ ', ' if not loop.last }}{% endfor %}.
 {% if dudas.del_catalogo %}<br><b>{{ dudas.del_catalogo }}</b> marca(s) de «fecha de nacimiento» no son de esta hoja sino del
 catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a>, no aquí.{% endif %}</p>
@@ -82,7 +83,7 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
   <tr{% if df %} class="duda-fila {{ dudas.clase[kf] }}"{% endif %}>
     <td{% if df %} class="duda {{ dudas.clase[kf] }}" tabindex="0" data-dudas='{{ df|tojson }}' data-fig="{{ marcas_cat[dudas.origen[kf]].simbolo if dudas.origen[kf] != 'gris' else '' }}"{% endif %}><b>{{ f.etiqueta or '—' }}</b></td>
     {% for c in b.cols %}{% set k = kf ~ '|' ~ c[0] %}{% set dc = dudas.celda.get(k) %}
-    <td{% if dc %} class="duda {{ dudas.clase[k] }}" data-punto="{{ k }}" data-dudas='{{ dc|tojson }}' data-fig="{{ marcas_cat[dudas.origen[k]].simbolo if dudas.origen[k] != 'gris' else '' }}"{% if not editable %} tabindex="0"{% endif %}{% endif %}>{% if editable %}
+    <td data-k="{{ k }}"{% if dc %} class="duda {{ dudas.clase[k] }}" data-punto="{{ k }}" data-dudas='{{ dc|tojson }}' data-fig="{{ marcas_cat[dudas.origen[k]].simbolo if dudas.origen[k] != 'gris' else '' }}"{% if not editable %} tabindex="0"{% endif %}{% endif %}>{% if editable %}
       {% set cero = clave == 'produccion' and c[0] != 'pct_prod' %}
       <input name="c|{{ clave }}|{{ f.fila }}|{{ c[0] }}" value="{{ f[c[0]] if f[c[0]] is not none else '' }}"
         class="celda {% if f[c[0]] == '?' %}nulo{% endif %}" form="frmceldas"
@@ -172,6 +173,15 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
 o corrígela con lo que dice la foto. <a href="#" onclick="siguienteDuda();return false">Ir a la primera</a>.
 Devolver sí se puede.</div>
 {% endif %}
+{% if ciego_n and not candado %}
+{% if ciego_falta %}
+<div class="aviso i" id="ciego"><b>Antes de aprobar: cotejo a ciegas.</b> El sistema escoge al azar {{ ciego_n }}
+casilla(s) y tú escribes lo que ves en la foto, sin ver lo que leyó la máquina. Si alguna no coincide, se vuelve azul
+y la firma espera. <a class="boton mini" href="/validacion/{{ rep.reporte_id }}/ciego{% if paso %}?dia={{ paso.dia }}{% endif %}">Cotejo a ciegas</a></div>
+{% else %}
+<div class="aviso i" id="ciego">Cotejo a ciegas hecho: las casillas que salieron al azar coinciden con la foto.</div>
+{% endif %}
+{% endif %}
 <div class="fila2">
   <div class="campo"><label>Resultado</label><select name="resultado">
     <option value="aprobado"{% if candado %} disabled{% endif %}>Aprobado{% if candado %} — {{ texto_faltan }}{% endif %}</option>
@@ -234,6 +244,11 @@ Devolver sí se puede.</div>
 </div>
 {% endif %}
 <div id="globo" role="dialog" aria-label="Qué pasa en esta casilla"></div>
+<aside id="historia" class="historia oculta" role="dialog" aria-label="Historia de este número">
+  <div class="cab"><b>Historia de este número</b>
+    <button type="button" class="sec mini" onclick="cierraHistoria()" aria-label="Cerrar la historia">&times;</button></div>
+  <div id="historia-cuerpo"></div>
+</aside>
 {% if editable %}
 <form method="post" action="/validacion/{{ rep.reporte_id }}/resolver" id="frmresolver" style="display:none">
   <input type="hidden" name="ids"><input type="hidden" name="ilegible"><input type="hidden" name="causa">
@@ -339,7 +354,7 @@ function pintaGlobo(td){
     else if(d.esperado!=null) h+='<div class="ev">'+(d.origen==='lectura'?'lectura 1 <code>'+esc(d.esperado)+'</code> &middot; lectura 2 <code>'+esc(d.hallado)+'</code>':'esperado <code>'+esc(d.esperado)+'</code> &middot; hallado <code>'+esc(d.hallado)+'</code>')+'</div>';
     if(d.que_hacer) h+='<div class="q"><b>Qué hacer:</b> '+esc(d.que_hacer)+'</div>';
     return h+'</div>';
-  }).join('')+bloqueCerrar(lista, puntoGlobo)+'<div class="pie">'+(EDITABLE?'Corrige y guarda: se recalcula, y la marca se va si ya cuadra. Corregir una casilla azul la cierra sola.':(rep_firmada?'La hoja está firmada: sólo se consulta.':'Corregir y cerrar marcas es de quien tiene permiso de corregir (perfil Operador); aquí sólo se consulta.'))+'</div>';
+  }).join('')+bloqueCerrar(lista, puntoGlobo)+(puntoGlobo?'<button type="button" class="sec mini hist" data-k="'+esc(puntoGlobo)+'">Historia de este número</button>':'')+'<div class="pie">'+(EDITABLE?'Corrige y guarda: se recalcula, y la marca se va si ya cuadra. Corregir una casilla azul la cierra sola.':(rep_firmada?'La hoja está firmada: sólo se consulta.':'Corregir y cerrar marcas es de quien tiene permiso de corregir (perfil Operador); aquí sólo se consulta.'))+'</div>';
   globo.classList.add('visible');
   const r=td.getBoundingClientRect(), w=globo.offsetWidth;
   let left=window.scrollX+r.left; if(left+w>window.scrollX+window.innerWidth-8) left=Math.max(8,window.scrollX+window.innerWidth-w-8);
@@ -368,7 +383,24 @@ document.querySelectorAll('input.celda').forEach((el,i,todas)=>{
   el.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.ctrlKey){ e.preventDefault(); (todas[i+1]||todas[0]).focus(); } });
   el.addEventListener('input',()=>el.classList.add('tocada'));
 });
+// Fase 3: la historia de cualquier casilla, en un panel al costado (lo arma el servidor con lo que ya se guarda).
+const panelH=document.getElementById('historia'), cuerpoH=document.getElementById('historia-cuerpo');
+function abreHistoria(k){
+  if(!k) return;
+  cuerpoH.innerHTML='<p class="ayuda">Leyendo…</p>'; panelH.classList.remove('oculta'); globo.classList.remove('visible');
+  fetch('/validacion/{{ rep.reporte_id }}/historia?punto='+encodeURIComponent(k),{credentials:'same-origin'})
+    .then(r=>r.ok?r.text():Promise.reject(r.status))
+    .then(h=>{ cuerpoH.innerHTML=h; })
+    .catch(()=>{ cuerpoH.innerHTML='<p>No se pudo leer la historia de esta casilla. Es una falla del servidor, no de la casilla; avisa a sistemas.</p>'; });
+}
+function cierraHistoria(){ panelH.classList.add('oculta'); }
+document.querySelectorAll('td[data-k]').forEach(td=>td.addEventListener('dblclick',()=>abreHistoria(td.dataset.k)));
+// liga directa a la historia de una casilla (?historia=bloque|fila|campo): la usan los avisos que apuntan a un número
+{ const hk=new URLSearchParams(location.search).get('historia'); if(hk) abreHistoria(hk); }
+globo.addEventListener('click',e=>{ const h=e.target.closest('button.hist'); if(h) abreHistoria(h.dataset.k); });
 document.addEventListener('keydown',e=>{
+  if(e.key==='Escape') cierraHistoria();
+  if(e.altKey&&(e.key==='h'||e.key==='H')){ const td=document.activeElement&&document.activeElement.closest('td[data-k]'); if(td){ e.preventDefault(); abreHistoria(td.dataset.k); } }
   if(e.altKey&&(e.key==='d'||e.key==='D')){ e.preventDefault(); siguienteDuda(); }
   if(e.altKey&&(e.key==='f'||e.key==='F')){ e.preventDefault(); foto.alternar(); }
   if(e.ctrlKey&&e.key==='Enter'){ const f=document.getElementById('frmceldas'); if(f){ e.preventDefault(); f.requestSubmit(); } }

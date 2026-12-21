@@ -86,6 +86,12 @@ resolver —
 {% for r in con_marcas %}<a href="/validacion/{{ r.reporte_id }}?dia={{ dia }}">{{ r.unidad_id }} ({{ r.faltan }})</a>{{ ', ' if not loop.last }}{% endfor %}.
 Ábrelas y cierra cada marca con su causa, o corrígela con lo que dice la foto.</div>
 <button disabled>Cerrar el día y firmar</button>
+{% elif sin_ciego %}
+<div class="aviso w"><b>Todavía no se puede firmar el día:</b> falta tu cotejo a ciegas en {{ sin_ciego|length }}
+hoja(s) —
+{% for r in sin_ciego %}<a href="/validacion/{{ r.reporte_id }}/ciego?dia={{ dia }}">{{ r.unidad_id }}</a>{{ ', ' if not loop.last }}{% endfor %}.
+En cada una escribes lo que ves en la foto en unas casillas que escoge el azar, sin ver lo que leyó la máquina.</div>
+<button disabled>Cerrar el día y firmar</button>
 {% else %}
 <p class="ayuda">Al cerrar, los <b>{{ resumen.reportes }}</b> reporte(s) del día quedan firmados y sus
 datos dejan de ser provisionales. Queda doble rastro: tu usuario, que es quien lo captura, y la persona
