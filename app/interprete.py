@@ -599,6 +599,9 @@ def _llave_renglon(valor, llave):
     return t or None
 
 
+# Sin «=» a propósito: aquí se comparan TODOS los campos, también el tipo de alimento, donde «=»
+# quiere decir «igual que arriba». En las casillas de número, «=» vale «nada» al normalizar
+# (normalizador.RAYAS, parámetro lectura.marcas_nada).
 _VACIOS = {"", "-", "--", "—", "–", "_"}
 
 # Lo que se guarda en una celda que SÍ tiene tinta pero no se pudo leer. Una celda
