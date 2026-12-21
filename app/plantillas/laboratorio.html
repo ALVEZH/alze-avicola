@@ -51,7 +51,7 @@ de archivos.</p></div>
 <div class="tabla"><table><thead><tr><th>Recibida</th><th>Origen</th><th class="n">Tamaño</th>
 <th class="n">Nitidez</th><th>Estado</th><th>Reporte</th><th></th></tr></thead><tbody>
 {% for i in imagenes %}<tr>
-<td class="ayuda">{{ i.recibida_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ i.recibida_en|hora_mx('%d/%m %H:%M') }}</td>
 <td class="ayuda">{{ i.origen }}{% if i.remitente %} · {{ i.remitente }}{% endif %}</td>
 <td class="n">{{ (i.bytes / 1024)|round|int }} KB{% if i.ancho %}
     <span class="ayuda">{{ i.ancho }}×{{ i.alto }}</span>{% endif %}</td>
@@ -71,7 +71,7 @@ Sube una arriba para probar.</td></tr>{% endif %}
 <div class="tabla"><table><thead><tr><th>Cuándo</th><th>Paso</th><th>Foto</th><th>Escribió</th>
 <th class="n">Costo</th><th class="n">Tiempo</th><th>Resultado</th></tr></thead><tbody>
 {% for e in ensayos %}<tr>
-<td class="ayuda">{{ e.corrida_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ e.corrida_en|hora_mx('%d/%m %H:%M') }}</td>
 <td><code>{{ e.paso }}</code>{% if e.simulado %} <span class="eti gr">simulado</span>{% endif %}</td>
 <td class="ayuda">{% if e.imagen_id %}<a href="/laboratorio/{{ e.imagen_id }}">#{{ e.imagen_id }}</a>{% else %}—{% endif %}</td>
 <td>{% if e.en_seco %}<span class="eti gr">no</span>{% else %}<span class="eti wa">sí</span>{% endif %}</td>

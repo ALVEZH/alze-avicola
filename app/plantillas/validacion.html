@@ -130,7 +130,7 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
 <div class="tabla"><table><thead><tr><th>Cuándo</th><th>Dictamen</th><th>Capturó</th>
 <th>Firma como responsable</th><th>Observaciones</th></tr></thead><tbody>
 {% for f in firmas %}<tr>
-<td class="ayuda">{{ f.validado_en.strftime('%d/%m/%Y %H:%M') }}</td>
+<td class="ayuda">{{ f.validado_en|hora_mx('%d/%m/%Y %H:%M') }}</td>
 <td>{% if f.resultado=='devuelto' %}<span class="eti er">devuelto</span>
     {% elif f.resultado=='aprobado' %}<span class="eti ok">aprobado</span>
     {% else %}<span class="eti wa">con correcciones</span>{% endif %}</td>
@@ -149,7 +149,7 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
 {% else %}
 <form method="post" action="/validacion/{{ rep.reporte_id }}/reabrir">
   <p class="ayuda" style="margin-top:0">La hoja vuelve a cotejo y a firma. Antes, la bitácora guarda las cifras como
-  quedaron firmadas{% if firma %} por <b>{{ firma.validado_por }}</b> el {{ firma.validado_en.strftime('%d/%m/%Y %H:%M') }} UTC{% endif %},
+  quedaron firmadas{% if firma %} por <b>{{ firma.validado_por }}</b> el {{ firma.validado_en|hora_mx('%d/%m/%Y %H:%M') }}{% endif %},
   y dice si cambiaron después de firmar.</p>
   <div class="fila2">
     <div class="campo"><label>Motivo</label><select name="motivo" required>
@@ -206,7 +206,7 @@ y la firma espera. <a class="boton mini" href="/validacion/{{ rep.reporte_id }}/
 <div class="tabla"><table><thead><tr><th>Cuándo</th><th>Dónde</th><th>Marca</th><th>Causa</th><th>Valor</th>
 <th>Quién</th><th>Nota</th></tr></thead><tbody>
 {% for v in cerradas %}<tr>
-<td class="ayuda">{{ v.resuelta_en.strftime('%d/%m %H:%M') if v.resuelta_en else '' }}</td>
+<td class="ayuda">{{ v.resuelta_en|hora_mx('%d/%m %H:%M') if v.resuelta_en else '' }}</td>
 <td>{{ v.fila_etiqueta or v.entidad or '' }}{% if v.campo %} · <b>{{ etiquetas_campo.get(v.campo, v.campo) }}</b>{% endif %}</td>
 <td class="ayuda">{{ 'Celda ilegible' if v.regla == '?' else v.mensaje[:70] }} <span style="opacity:.7">({{ v.regla }})</span></td>
 <td>{% if v.causa_nombre %}<b>{{ v.causa_nombre }}</b>{% else %}<span class="ayuda">sin causa (antes del 21-dic)</span>{% endif %}</td>
@@ -220,7 +220,7 @@ y la firma espera. <a class="boton mini" href="/validacion/{{ rep.reporte_id }}/
 <div class="tabla"><table><thead><tr><th>Cuándo</th><th>Caseta / envase</th><th>Campo</th>
 <th>Antes</th><th>Después</th><th>Quién</th><th>Motivo</th></tr></thead><tbody>
 {% for c in correcciones %}<tr>
-<td class="ayuda">{{ c.corregido_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ c.corregido_en|hora_mx('%d/%m %H:%M') }}</td>
 <td><b>{{ etiqueta_fila.get(c.tabla ~ '|' ~ c.llave.split('|')[1], c.llave.split('|')[1]) }}</b></td><td>{{ titulos_tabla.get(c.tabla, '') }} · <b>{{ etiquetas_campo.get(c.campo, c.campo) }}</b></td>
 <td class="ayuda">{{ c.valor_anterior if c.valor_anterior is not none else 'vacío' }}</td>
 <td><b>{{ c.valor_nuevo if c.valor_nuevo is not none else 'vacío' }}</b></td>

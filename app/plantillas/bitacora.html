@@ -10,7 +10,7 @@ el registro del servidor: si algo se rompe mientras pruebas, aparece en esta pan
   <div class="n">{{ resumen.avisos_hoy }}</div></div>
 <div class="dato"><div class="t">Entradas guardadas</div><div class="n">{{ resumen.total }}</div></div>
 <div class="dato"><div class="t">Última</div>
-  <div class="n" style="font-size:17px">{% if resumen.ultimo %}{{ resumen.ultimo.strftime('%d/%m %H:%M') }}
+  <div class="n" style="font-size:17px">{% if resumen.ultimo %}{{ resumen.ultimo|hora_mx('%d/%m %H:%M') }}
     {% else %}&mdash;{% endif %}</div></div>
 </div>
 
@@ -40,7 +40,7 @@ el registro del servidor: si algo se rompe mientras pruebas, aparece en esta pan
 <div class="tabla"><table><thead><tr><th>Momento</th><th>Nivel</th><th>Origen</th>
 <th>Qué pasó</th><th>Dónde</th><th>Quién</th></tr></thead><tbody>
 {% for f in filas %}<tr>
-<td class="ayuda" style="white-space:nowrap">{{ f.momento.strftime('%d/%m %H:%M:%S') }}</td>
+<td class="ayuda" style="white-space:nowrap">{{ f.momento|hora_mx('%d/%m %H:%M:%S') }}</td>
 <td>{% if f.nivel=='error' %}<span class="eti er">error</span>
     {% elif f.nivel=='aviso' %}<span class="eti wa">aviso</span>
     {% else %}<span class="eti gr">info</span>{% endif %}</td>

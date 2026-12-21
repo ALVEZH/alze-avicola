@@ -98,7 +98,7 @@ condición no cambie. Una alerta repetida se ignora, y una alerta ignorada no si
 <div class="tabla"><table><thead><tr><th>Cuándo</th><th>Alerta</th><th>Estado</th>
 <th>Mensaje</th></tr></thead><tbody>
 {% for e in enviadas %}<tr>
-<td class="ayuda" style="white-space:nowrap">{{ e.momento.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda" style="white-space:nowrap">{{ e.momento|hora_mx('%d/%m %H:%M') }}</td>
 <td class="ayuda">{{ e.nombre }}</td>
 <td>{% if e.simulada %}<span class="eti gr">simulada</span>
     {% elif e.entregada %}<span class="eti ok">entregada</span>

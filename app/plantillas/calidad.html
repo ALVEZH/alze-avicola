@@ -70,7 +70,7 @@ se usa quien mandó la foto por WhatsApp.</p>
 <th class="n">MP</th><th class="n">Nitidez</th><th class="n">Celdas en duda</th>
 <th>Calidad</th><th>Por qué</th><th></th></tr></thead><tbody>
 {% for f in peores %}<tr>
-<td class="ayuda">{{ f.recibida_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ f.recibida_en|hora_mx('%d/%m %H:%M') }}</td>
 <td>{% if f.unidad_id %}<code>{{ f.unidad_id }}</code>{% else %}<span class="ayuda">&mdash;</span>{% endif %}</td>
 <td class="ayuda">{{ f.encargado or '—' }}</td>
 <td class="n">{{ f.megapixeles if f.megapixeles is not none else '—' }}</td>
@@ -104,7 +104,7 @@ anterior: nada se sobrescribe.</p>
 <div class="tabla"><table><thead><tr><th>Cuándo</th><th>Hoja</th><th class="n">Renglón</th><th>Columna</th>
 <th class="n">Leído</th><th class="n">Corregido</th><th>Por</th></tr></thead><tbody>
 {% for e in ejemplos_corr %}<tr>
-<td class="ayuda">{{ e.corregido_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ e.corregido_en|hora_mx('%d/%m %H:%M') }}</td>
 <td><a href="/validacion/{{ e.reporte_id }}"><code>{{ e.reporte_id }}</code></a></td>
 <td class="n">{{ e.fila }}</td><td>{{ nombres_campo.get(e.campo, e.campo) }}</td>
 <td class="n">{{ e.valor_anterior if e.valor_anterior is not none else '—' }}</td>

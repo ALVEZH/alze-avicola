@@ -94,7 +94,7 @@
 <div class="tabla"><table><thead><tr><th>Cuándo</th><th>Paso</th><th>¿Escribió?</th>
 <th class="n">Costo</th><th class="n">Tiempo</th><th>Resultado</th></tr></thead><tbody>
 {% for e in ensayos %}<tr>
-<td class="ayuda">{{ e.corrida_en.strftime('%d/%m %H:%M:%S') }}</td>
+<td class="ayuda">{{ e.corrida_en|hora_mx('%d/%m %H:%M:%S') }}</td>
 <td><code>{{ e.paso }}</code>{% if e.simulado %} <span class="eti gr">simulado</span>{% endif %}</td>
 <td>{% if e.en_seco %}<span class="eti gr">no</span>{% else %}<span class="eti wa">sí</span>{% endif %}</td>
 <td class="n">{% if e.costo_usd %}${{ '%.4f'|format(e.costo_usd) }}{% else %}—{% endif %}</td>

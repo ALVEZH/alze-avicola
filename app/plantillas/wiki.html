@@ -29,7 +29,7 @@ escribe a mano: así no puede envejecer en silencio.
     {% else %}<b>{{ d.titulo }}</b> <span class="eti wa">falta</span>{% endif %}</td>
 <td class="ayuda">{{ d.resumen }}</td>
 <td class="n">{% if d.hay %}{{ (d.bytes / 1024)|round|int }} KB{% else %}—{% endif %}</td>
-<td class="ayuda">{% if d.cuando %}{{ d.cuando.strftime('%d/%m/%Y %H:%M') }} UTC
+<td class="ayuda">{% if d.cuando %}{{ d.cuando|hora_mx('%d/%m/%Y %H:%M') }}
     {% else %}—{% endif %}</td>
 </tr>{% endfor %}
 </tbody></table></div>

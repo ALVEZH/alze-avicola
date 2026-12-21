@@ -71,7 +71,7 @@ dentro de una transaccion y despues los deshace: lo que dice que va a pasar es e
 <div class="tabla"><table><thead><tr><th>Momento</th><th>Archivo</th><th>Modo</th>
 <th class="n">Leidas</th><th class="n">Ins</th><th class="n">Act</th><th class="n">Rech</th><th>Usuario</th></tr></thead><tbody>
 {% for p in previas %}<tr>
-<td class="ayuda">{{ p.momento.strftime('%d/%m %H:%M') }}</td><td class="ayuda">{{ p.archivo }}</td>
+<td class="ayuda">{{ p.momento|hora_mx('%d/%m %H:%M') }}</td><td class="ayuda">{{ p.archivo }}</td>
 <td>{% if p.modo=='aplicar' %}<span class="eti ok">aplicado</span>{% else %}<span class="eti gr">simulacion</span>{% endif %}</td>
 <td class="n">{{ p.filas_leidas }}</td><td class="n">{{ p.filas_insertadas }}</td>
 <td class="n">{{ p.filas_actualizadas }}</td><td class="n">{{ p.filas_rechazadas }}</td>
