@@ -15,7 +15,7 @@ responde «cómo vamos»; este reporte responde «qué dijo el papel de este dí
 <div class="aviso w"><b>Reporte provisional.</b> Al menos un renglón no está firmado por Control de
 Producción. Se puede leer e imprimir, pero todavía no es un dato real.</div>
 {% elif resumen and resumen.cerrado %}
-<div class="aviso b">Día cerrado el {{ resumen.cerrado_en.strftime('%d/%m/%Y %H:%M') }} UTC por
+<div class="aviso b">Día cerrado el {{ resumen.cerrado_en|hora_mx('%d/%m/%Y %H:%M') }} por
 <b>{{ resumen.cerrado_por }}</b>.</div>
 {% endif %}
 

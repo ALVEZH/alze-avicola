@@ -39,7 +39,7 @@ WhatsApp cifra los medios y las ligas expiran.</div>
 <div class="tabla"><table><thead><tr><th>Recibida</th><th>Origen</th><th>Remitente</th>
 <th class="n">Tamaño</th><th>Estado</th><th>Reporte</th><th></th></tr></thead><tbody>
 {% for f in filas %}<tr>
-<td class="ayuda">{{ f.recibida_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ f.recibida_en|hora_mx('%d/%m %H:%M') }}</td>
 <td>{% if f.origen=='webhook' %}<span class="eti ok">WhatsApp</span>
     {% else %}<span class="eti gr">{{ f.origen }}</span>{% endif %}</td>
 <td class="ayuda">{{ f.remitente or f.recibida_por or '—' }}</td>

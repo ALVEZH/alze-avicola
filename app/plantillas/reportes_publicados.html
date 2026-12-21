@@ -12,7 +12,7 @@ revisó y publicó, con su fecha.</p>
 <td><b>{{ a.titulo }}</b>{% if a.descripcion %}<div class="ayuda">{{ a.descripcion }}</div>{% endif %}</td>
 <td class="ayuda"><code>{{ a.nombre }}</code></td>
 <td class="n">{{ '{:,.0f}'.format(a.bytes / 1024) }} KB</td>
-<td class="ayuda">{{ a.subido_en.strftime('%d/%m/%Y %H:%M') }} · {{ a.subido_por }}</td>
+<td class="ayuda">{{ a.subido_en|hora_mx('%d/%m/%Y %H:%M') }} · {{ a.subido_por }}</td>
 <td style="white-space:nowrap;text-align:right">
   <a class="sec mini" href="/reportes/publicados/{{ a.archivo_id }}">Descargar</a>
   {% if puede_publicar %}

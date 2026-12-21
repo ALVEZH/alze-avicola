@@ -38,6 +38,40 @@ def fecha_larga(d):
 plantillas.env.filters["fecha_larga"] = fecha_larga
 
 
+def hora_mx(ts, formato="%d/%m/%Y %H:%M"):
+    """Una hora guardada (UTC en la base y en el servidor) en hora de México, para cualquier pantalla. Antes cada
+    plantilla hacía strftime de la hora del servidor: la misma corrección salía a las 16:53 en una tabla y a las 10:53
+    en la historia (21-dic-2026). Lo que viene sin zona se toma como UTC, que es como lo guardan la base y el
+    servidor."""
+    if not ts:
+        return ""
+    if not isinstance(ts, datetime):
+        return ts.strftime(formato)
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(zona_mx()).strftime(formato)
+
+
+_ZONA = {"z": None, "hasta": 0.0}
+
+
+def zona_mx():
+    """La zona de sistema.zona_horaria, leída a lo más una vez por minuto: una tabla de la bitácora pinta cientos de
+    horas y no debe abrir una conexión por cada una. Si el parámetro no se lee o no es una zona, México."""
+    import time
+    from zoneinfo import ZoneInfo
+    if _ZONA["z"] is None or time.monotonic() > _ZONA["hasta"]:
+        try:
+            z = ZoneInfo(config("sistema.zona_horaria", "America/Mexico_City"))
+        except Exception:
+            z = ZoneInfo("America/Mexico_City")
+        _ZONA.update(z=z, hasta=time.monotonic() + 60)
+    return _ZONA["z"]
+
+
+plantillas.env.filters["hora_mx"] = hora_mx
+
+
 # ---------------------------------------------------------------- base de datos
 def cx():
     return psycopg.connect(DSN, row_factory=dict_row, autocommit=True)
@@ -2055,12 +2089,7 @@ import secrets as _secretos
 def _hora_mx(ts):
     if not ts:
         return ""
-    from zoneinfo import ZoneInfo
-    try:
-        z = ZoneInfo(config("sistema.zona_horaria", "America/Mexico_City"))
-    except Exception:
-        z = ZoneInfo("America/Mexico_City")
-    t = ts.astimezone(z)
+    t = (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)).astimezone(zona_mx())
     return f"{t.day} {MESES_ES[t.month - 1][:3]} {t.year} {t:%H:%M}"
 
 

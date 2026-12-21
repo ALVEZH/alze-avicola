@@ -41,7 +41,7 @@ filtro de días. Se descarga en Excel, se abre en la tabla dinámica y se public
      alt="Captura de {{ s.titulo }}" loading="lazy"
      style="max-width:100%;border:1px solid var(--rule);border-radius:6px"></a>
   <div class="ayuda" style="margin-top:6px">Tomada el
-    {{ s.cuando.strftime('%d/%m/%Y a las %H:%M') }} UTC</div>
+    {{ s.cuando|hora_mx('%d/%m/%Y a las %H:%M') }}</div>
   {% else %}
   <div class="aviso w">Falta la captura de esta pantalla.</div>
   {% endif %}

@@ -3,7 +3,7 @@
 <h1>{{ dia|fecha_larga }}</h1>
 
 {% if resumen and resumen.cerrado %}
-<div class="aviso b"><b>Día cerrado</b> el {{ resumen.cerrado_en.strftime('%d/%m/%Y %H:%M') }} UTC
+<div class="aviso b"><b>Día cerrado</b> el {{ resumen.cerrado_en|hora_mx('%d/%m/%Y %H:%M') }}
 por <b>{{ resumen.cerrado_por }}</b>. Los datos de este día ya no son provisionales.
 <a href="/reporte/dia/{{ dia }}">Ver el reporte</a>.</div>
 {% endif %}
@@ -64,7 +64,7 @@ todavía.</td></tr>{% endif %}
 <div class="tabla"><table><thead><tr><th>Recibida</th><th>De</th><th>Estado</th><th>Nota</th><th></th>
 </tr></thead><tbody>
 {% for f in fotos_sin_leer %}<tr>
-<td class="ayuda">{{ f.recibida_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ f.recibida_en|hora_mx('%d/%m %H:%M') }}</td>
 <td class="ayuda">{{ f.remitente or '—' }}</td>
 <td>{% if f.estado=='ilegible' %}<span class="eti er">no se lee</span>
     {% else %}<span class="eti wa">{{ f.estado }}</span>{% endif %}</td>

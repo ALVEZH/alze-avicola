@@ -24,15 +24,15 @@ Corre en su propio servicio con prioridad baja de CPU, para que interpretar foto
     {% else %}<span class="eti gr">apagada</span>{% endif %}</td></tr>
 <tr><th>Horario</th><td>{% if t.modo=='horas' %}todos los días a las <b>{{ t.horas }}</b>
     {% else %}cada <b>{{ t.intervalo_min }}</b> minuto(s){% endif %}</td></tr>
-<tr><th>Última corrida</th><td>{% if t.ultima_corrida %}{{ t.ultima_corrida.strftime('%d/%m/%Y %H:%M') }} UTC
+<tr><th>Última corrida</th><td>{% if t.ultima_corrida %}{{ t.ultima_corrida|hora_mx('%d/%m/%Y %H:%M') }}
     &middot; {% if t.ultimo_estado=='ok' %}<span class="eti ok">bien</span>
     {% elif t.ultimo_estado=='error' %}<span class="eti er">con error</span>
     {% else %}<span class="eti wa">{{ t.ultimo_estado }}</span>{% endif %}
     {% else %}<span class="ayuda">nunca ha corrido</span>{% endif %}</td></tr>
-<tr><th>Próxima</th><td>{% if t.activa and t.proxima_corrida %}{{ t.proxima_corrida.strftime('%d/%m/%Y %H:%M') }} UTC
+<tr><th>Próxima</th><td>{% if t.activa and t.proxima_corrida %}{{ t.proxima_corrida|hora_mx('%d/%m/%Y %H:%M') }}
     {% else %}<span class="ayuda">no está programada: la tarea está apagada</span>{% endif %}</td></tr>
 {% if t.actualizado_por %}<tr><th>Último cambio</th>
-  <td class="ayuda">{{ t.actualizado_por }} &middot; {{ t.actualizado_en.strftime('%d/%m/%Y %H:%M') }} UTC</td></tr>{% endif %}
+  <td class="ayuda">{{ t.actualizado_por }} &middot; {{ t.actualizado_en|hora_mx('%d/%m/%Y %H:%M') }}</td></tr>{% endif %}
 </tbody></table></div>
 
 {% if puede_editar %}
@@ -78,7 +78,7 @@ Corre en su propio servicio con prioridad baja de CPU, para que interpretar foto
 <th class="n">Transcritas</th><th class="n">Fallidas</th><th class="n">Costo</th>
 <th class="n">Duró</th><th>Disparó</th><th>Mensaje</th></tr></thead><tbody>
 {% for c in corridas %}<tr>
-<td class="ayuda">{{ c.inicio.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ c.inicio|hora_mx('%d/%m %H:%M') }}</td>
 <td class="ayuda">{{ c.nombre }}</td>
 <td>{% if c.estado=='ok' %}<span class="eti ok">bien</span>
     {% elif c.estado=='error' %}<span class="eti er">error</span>

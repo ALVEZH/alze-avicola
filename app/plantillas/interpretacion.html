@@ -28,11 +28,11 @@ tarea se detiene hasta que la ventana reinicie.</div>
 {% endif %}
 
 {% if estado.corriendo %}
-<div class="aviso b">Hay una corrida en curso desde {{ estado.desde.strftime('%d/%m %H:%M') }} UTC,
+<div class="aviso b">Hay una corrida en curso desde {{ estado.desde|hora_mx('%d/%m %H:%M') }},
 disparada por <b>{{ estado.por }}</b>. Recarga la página en un momento.</div>
 {% elif estado.ultimo %}
 <div class="aviso {% if estado.ultimo.estado == 'ok' %}b{% else %}w{% endif %}">
-Última corrida ({{ estado.ultimo.disparada_por }}, {{ estado.ultimo.inicio.strftime('%d/%m %H:%M') }} UTC):
+Última corrida ({{ estado.ultimo.disparada_por }}, {{ estado.ultimo.inicio|hora_mx('%d/%m %H:%M') }}):
 {{ estado.ultimo.procesadas }} transcritas, {{ estado.ultimo.fallidas }} fallidas.
 {{ (estado.ultimo.mensaje or '')[:200] }}</div>
 {% endif %}
@@ -67,7 +67,7 @@ El horario en que corre sola se define en la <a href="/tareas">tarea programada<
 <th class="n">Lecturas</th><th class="n">Celdas en duda</th><th class="n">Tokens</th>
 <th class="n">Costo</th><th class="n">Tiempo</th><th>Disparó</th></tr></thead><tbody>
 {% for c in corridas %}<tr>
-<td class="ayuda">{{ c.corrida_en.strftime('%d/%m %H:%M') }}</td>
+<td class="ayuda">{{ c.corrida_en|hora_mx('%d/%m %H:%M') }}</td>
 <td>{% if c.reporte_id %}<a href="/validacion/{{ c.reporte_id }}"><code>{{ c.reporte_id }}</code></a>
     {% else %}<span class="ayuda">sin identificar</span>{% endif %}</td>
 <td class="ayuda">{{ c.modelo or '—' }}</td>

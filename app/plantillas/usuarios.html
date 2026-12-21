@@ -10,7 +10,7 @@
 {% for r in roles %}<option value="{{ r.rol_id }}" {% if r.rol_id==x.rol_id %}selected{% endif %}>{{ r.nombre }}</option>{% endfor %}
 </select></form>{% else %}{{ x.rol_nombre }}{% endif %}</td>
 <td>{{ x.unidad_id or 'Todas' }}</td><td>{{ x.persona_nombre or '—' }}</td>
-<td class="ayuda">{{ x.ultimo_acceso.strftime('%d/%m %H:%M') if x.ultimo_acceso else 'nunca' }}</td>
+<td class="ayuda">{{ x.ultimo_acceso|hora_mx('%d/%m %H:%M') if x.ultimo_acceso else 'nunca' }}</td>
 <td>{% if x.activo %}<span class="eti ok">activo</span>{% else %}<span class="eti gr">inactivo</span>{% endif %}
 {% if x.debe_cambiar_clave %}<span class="eti wa">clave temporal</span>{% endif %}</td>
 {% if puede_admin %}<td style="white-space:nowrap">
