@@ -39,7 +39,29 @@ def config(cx, clave, defecto):
     return (r["v"] if r and r["v"] is not None else defecto)
 
 
-RAYAS = {"-", "--", "—", "–", "_"}
+# Los signos que en el papel quieren decir «nada», igual que la casilla vacía. Viven en
+# Configuración (lectura.marcas_nada, separados por espacio) y los usan el normalizador y el
+# validador: UNA sola lista para guardar y para revisar. Antes había dos copias y ninguna
+# traía «=»: la Sección 1 lo escribe donde no hubo sueltas y se tomaba como ilegible, con lo
+# que el huevo bueno de toda la caseta quedaba vacío (hoja 26-12-14-S01, casetas 1 y 5:
+# 32,760 piezas). La propia hoja lo confirma: en 20 columnas el TOTAL del papel cuadra con
+# «=» = 0 y en ninguna con «=» = «igual que arriba» (medido el 20-dic-2026, TODO W29).
+# Sólo aplica a casillas de NÚMERO: en el tipo de alimento «=» sí es «igual que arriba», y
+# este módulo no lo convierte.
+MARCAS_NADA_OMISION = "- -- — – _ ="
+RAYAS = set(MARCAS_NADA_OMISION.split())
+
+
+def cargar_marcas_nada(cx):
+    """
+    Lee lectura.marcas_nada y la deja en RAYAS (el mismo objeto que importa el
+    validador). Si el parámetro no existe o quedó vacío, vale la lista por
+    omisión: quedarse sin rayas haría ilegible cada «-» del papel.
+    """
+    marcas = set(str(config(cx, "lectura.marcas_nada", MARCAS_NADA_OMISION) or "").split())
+    RAYAS.clear()
+    RAYAS.update(marcas or MARCAS_NADA_OMISION.split())
+    return RAYAS
 
 
 def _celda(v):
@@ -47,7 +69,7 @@ def _celda(v):
     Una raya en el papel es «nada», igual que la celda vacía. La hoja del
     18-oct-2026 trae rayas en FRÁGIL y en YEMA; con una sola, `float('—')`
     tumbaba la normalización del reporte entero y se quedaba fuera de las
-    tablas por semana.
+    tablas por semana. Qué cuenta como raya lo dice RAYAS (ver arriba).
     """
     if isinstance(v, str):
         v = v.strip()
@@ -340,6 +362,7 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
 
 def normalizar(reportes=None):
     with psycopg.connect(DSN, row_factory=dict_row, autocommit=True) as cx:
+        cargar_marcas_nada(cx)
         por_caja = int(config(cx, "huevo.piezas_por_caja", "360"))
         por_extra = int(config(cx, "huevo.piezas_por_caja_extra", "240"))
         if reportes is None:

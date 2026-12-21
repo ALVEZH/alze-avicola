@@ -22,12 +22,16 @@ TIPOS = ["blanco", "roto1", "roto2", "manchado", "fragil1", "fragil2", "yema", "
 
 
 ILEGIBLE = "?"          # la misma marca que deja el intérprete
-_RAYAS = {"-", "--", "—", "–", "_"}
+
+# Los signos que valen «nada» son los del normalizador (lectura.marcas_nada): el mismo objeto,
+# no una copia. Con dos listas, el normalizador guardaba una casilla y el validador la
+# llamaba ilegible, o al revés (el «=» de la Sección 1, 20-dic-2026).
+from normalizador import RAYAS, cargar_marcas_nada  # noqa: E402
 
 
 def _limpia(v):
     v = "" if v is None else str(v).strip()
-    return "" if v in _RAYAS else v
+    return "" if v in RAYAS else v
 
 
 def _pz(cajas, restos, por_caja):
@@ -69,6 +73,7 @@ def _num(v):
 class Motor:
     def __init__(self, cx):
         self.cx = cx
+        cargar_marcas_nada(cx)
         self.reglas = {r["codigo"]: r for r in cx.execute(
             "SELECT * FROM app.regla_validacion WHERE activa ORDER BY orden").fetchall()}
         self.por_caja = int(self._cfg("huevo.piezas_por_caja", 360))
