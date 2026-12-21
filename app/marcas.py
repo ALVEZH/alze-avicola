@@ -138,3 +138,62 @@ def diferencia(esperado, hallado):
     fmt = (lambda x: f"{x:,.0f}") if entero else (lambda x: f"{x:,.2f}")
     sentido = "sobran" if d > 0 else "faltan"
     return {"esperado": fmt(a), "hallado": fmt(b), "texto": f"{sentido} {fmt(abs(d))}"}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Fase 2 (21-dic-2026): cerrar una marca con su causa, el candado de la firma y la huella de la hoja firmada.
+# Igual que lo de arriba, nada de esto toca la base: recibe las filas ya leídas y lo prueban las pruebas sin base.
+# ---------------------------------------------------------------------------------------------------------------------
+import hashlib as _hashlib
+import json as _json
+
+
+def causas_de(filas):
+    """Filas de app.causa_resolucion → lista ordenada y lista para la pantalla. Las inactivas no se ofrecen."""
+    out = []
+    for f in filas or []:
+        if not f.get("activa", True):
+            continue
+        out.append({"clave": f["clave"], "nombre": f["nombre"],
+                    "aplica": str(f.get("aplica_a") or "").split(),
+                    "exige_nota": bool(f.get("exige_nota")), "sirve_ilegible": bool(f.get("sirve_ilegible")),
+                    "al_corregir": bool(f.get("al_corregir")), "orden": f.get("orden") or 100,
+                    "descripcion": f.get("descripcion") or ""})
+    return sorted(out, key=lambda c: (c["orden"], c["clave"]))
+
+
+def error_de_causa(causa, origenes, ilegible, nota):
+    """
+    Por qué NO se puede cerrar con esa causa (texto para el usuario), o None si sí se puede.
+      causa     la causa elegida, ya leída (dict de causas_de) o None si no existe o está inactiva
+      origenes  los orígenes de las marcas que se cierran (lectura, papel, rango)
+      ilegible  si entre ellas va una casilla «?»
+    Lo revisa el servidor: la pantalla sólo ofrece las que sirven, pero un POST a mano puede mandar cualquiera.
+    """
+    if not causa:
+        return "Esa causa no existe o ya no se usa. Elige una de las que ofrece la casilla."
+    if not origenes:
+        return "No hay ninguna marca abierta que cerrar en esa casilla (¿ya la cerró alguien?)."
+    fuera = sorted(o for o in set(origenes) if o not in causa["aplica"])
+    if fuera:
+        return f"«{causa['nombre']}» no sirve para una marca de tipo {', '.join(fuera)}."
+    if ilegible and not causa["sirve_ilegible"]:
+        return ("Una casilla «?» se cierra escribiendo lo que dice la foto y guardando; si de verdad no se puede "
+                "leer, con «No se puede saber» y su nota.")
+    if causa["exige_nota"] and len((nota or "").strip()) < 3:
+        return f"«{causa['nombre']}» pide escribir la explicación en la nota."
+    return None
+
+
+def texto_faltan(cuenta, cat):
+    """«faltan 3: 2 lectura dudosa, 1 no cuadra» — lo que dice el botón de firmar cuando está apagado."""
+    partes = [f"{cuenta.get(k, 0)} {cat[k]['nombre'].lower()}" for k in EN_CASILLA
+              if cuenta.get(k) and detiene(k, cat)]
+    n = sum(cuenta.get(k, 0) for k in EN_CASILLA if detiene(k, cat))
+    return f"faltan {n}: " + ", ".join(partes) if n else ""
+
+
+def huella(cifras):
+    """sha256 de las cifras de una hoja, en una forma canónica (llaves ordenadas): la misma hoja da la misma huella."""
+    texto = _json.dumps(cifras, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    return _hashlib.sha256(texto.encode("utf-8")).hexdigest()

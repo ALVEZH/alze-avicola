@@ -3,7 +3,7 @@ Colores por origen y lo que falta para firmar (plan de alertas, fase 1, 21-dic-2
 
 Contra qué se desmiente: los cuatro casos de la hoja 26-12-14-S01, careados contra la foto el 16 y el 19-dic
 (_AGENT/prompts/2026-12-21-alertas-y-auditoria/00-prompt-maestro.md, «Contra qué se desmiente»):
-  · ROTO: las casetas suman 1,240 y el TOTAL dice 1,440            → ámbar «no cuadra», sobran 200
+  · ROTO: las casetas suman 1,440 y el TOTAL dice 1,240            → ámbar «no cuadra», faltan 200
   · el % de postura de la caseta 4 no reproduce sus piezas          → ámbar
   · alimento, consumo de las casetas 4 y 5: las lecturas no coinciden → azul «lectura dudosa» (una sola vez por casilla,
     aunque traiga el «?» y la marca R5)
@@ -47,7 +47,7 @@ def _hoja_del_14():
         "produccion": {**main.BLOQUES["produccion"], "clave": "produccion", "filas": [
             _fila_prod(1, "1", roto1_restos="270", blanco_cajas="41", blanco_restos="="),
             _fila_prod(3, "3", roto1_restos="248", blanco_cajas="48", blanco_restos="55"),
-            _fila_prod(4, "4", roto1_restos="176", blanco_cajas="47", blanco_restos="150", pct_prod="82.98"),
+            _fila_prod(4, "4", roto1_restos="176", blanco_cajas="47", blanco_restos="150", pct_prod="83.58"),
             _fila_prod(5, "5", roto1_restos="350", blanco_cajas="50", blanco_restos="="),
             _fila_prod(7, "TOTAL", roto1_cajas="1", roto1_restos="3+160", blanco_cajas="288", blanco_restos="345")]},
         "existencia": {**main.BLOQUES["existencia"], "clave": "existencia", "filas": [
@@ -67,8 +67,8 @@ def _hoja_del_14():
                 "campo": campo, "resuelta": False}
 
     validaciones = [
-        v("V2", "error", "produccion", "TOTAL", "roto1_cajas", "1240", "1440"),
-        v("V3", "warn", "produccion", "4", "pct_prod", "83.58", "82.98"),
+        v("V2", "error", "produccion", "TOTAL", "roto1_cajas", "1440", "1240"),
+        v("V3", "warn", "produccion", "4", "pct_prod", "82.98", "83.58"),
         v("R5", "warn", "alimento", "4", "consumo", "3054", "3034"),
         v("R5", "warn", "alimento", "5", "consumo", "2954", "2934"),
         v("V1", "error", "existencia", "4", None, "27530", "27518"),
@@ -86,14 +86,14 @@ def _dudas(bloques, validaciones, origenes=None):
 def test_los_cuatro_casos_de_la_hoja_del_14():
     d = _dudas(*_hoja_del_14())
     c = d["origen"]
-    assert c["produccion|7|roto1_cajas"] == "papel", "ROTO: suma 1,240 contra TOTAL 1,440 es «no cuadra»"
+    assert c["produccion|7|roto1_cajas"] == "papel", "ROTO: suma 1,440 contra TOTAL 1,240 es «no cuadra»"
     assert c["produccion|4|pct_prod"] == "papel", "el % de postura de la caseta 4 es «no cuadra»"
     assert c["alimento|4|consumo"] == "lectura" and c["alimento|5|consumo"] == "lectura", "consumo «?» es azul"
     assert c["existencia|4"] == "papel", "el balance de aves de la caseta 4 es «no cuadra»"
     assert not any(k.startswith("produccion|1|blanco") or k.startswith("produccion|5|blanco") for k in c), \
         "el «=» de BLANCO ya no marca nada"
     roto = d["celda"]["produccion|7|roto1_cajas"][0]
-    assert roto["dif"]["texto"] == "sobran 200", roto["dif"]
+    assert roto["dif"]["texto"] == "faltan 200", roto["dif"]
 
 
 def test_el_interrogante_y_su_r5_son_un_solo_punto_y_el_globito_los_cuenta_una_vez():

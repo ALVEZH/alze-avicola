@@ -64,7 +64,7 @@ completo se cierra y se firma. Ningún dato es real hasta que se firma.</p>
 <th>Falta para firmar</th><th>Qué hay</th><th>Cotejo</th><th>Estado</th><th></th></tr></thead><tbody>
 {% for f in d.hojas %}<tr>
 <td><b>{{ f.unidad }}</b></td><td><code>{{ f.reporte_id }}</code></td>
-<td>{% if f.faltan %}<span class="globito" title="{{ f.faltan }} punto(s) por resolver antes de poder firmar"><svg aria-hidden="true"><use href="#i-candado"/></svg>{{ f.faltan }}</span>{% elif f.estado != 'validado' %}<span class="eti ok">nada</span>{% endif %}</td>
+<td>{% if f.faltan and f.estado == 'validado' %}<span class="eti wa" title="Se firmó con puntos abiertos; para corregirla se reabre">firmada con {{ f.faltan }} sin resolver</span>{% elif f.faltan %}<span class="globito" title="{{ f.faltan }} punto(s) por resolver antes de poder firmar"><svg aria-hidden="true"><use href="#i-candado"/></svg>{{ f.faltan }}</span>{% elif f.estado != 'validado' %}<span class="eti ok">nada</span>{% endif %}</td>
 <td style="white-space:nowrap">{% for k in ('papel','lectura','rango') %}{% if f.cuenta[k] %}<span class="marca-n m-{{ k }}" title="{{ marcas_cat[k].nombre }}" style="margin-right:10px"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span>{{ f.cuenta[k] }} <span class="ayuda" style="display:inline;font-weight:400;margin:0">{{ marcas_cat[k].nombre|lower }}</span></span>{% endif %}{% endfor %}</td>
 <td>{% if f.cotejado_en %}<span class="eti ok">cotejada</span> <span class="ayuda">{{ f.cotejado_por }}</span>{% else %}<span class="eti wa">sin cotejar</span>{% endif %}</td>
 <td>{% if f.estado=='validado' %}<span class="eti ok">firmada</span>

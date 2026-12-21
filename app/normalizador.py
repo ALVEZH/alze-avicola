@@ -190,6 +190,11 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
     rep = cx.execute("SELECT * FROM alze.reporte WHERE reporte_id=%s", (reporte_id,)).fetchone()
     if not rep:
         return {"reporte_id": reporte_id, "error": "no existe"}
+    if rep["estado"] == "validado":
+        # W44 (20-dic-2026): volver a normalizar la hoja firmada 26-12-14-S01 en el ensayo le cambió el bueno de la
+        # caseta 1 de vacío a 14,760 y la dejó «validado». Lo firmado no lo pisa la máquina: para cambiarlo se reabre
+        # (otra persona que quien firmó, con motivo) y la bitácora guarda las cifras firmadas antes.
+        return {"reporte_id": reporte_id, "omitido": "firmada: no se vuelve a normalizar"}
     unidad, fecha = rep["unidad_id"], rep["fecha"]
     res = {"reporte_id": reporte_id, "produccion": 0, "existencia": 0,
            "alimento_caseta": 0, "alimento_silo": 0, "envases": 0,
@@ -248,8 +253,12 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
         declarado = (a_piezas(f["total_cajas"], f["total_restos"], por_caja)
                      if _celda(f["total_cajas"]) not in (None, "") else None)
         suma_comp = sum(v for v in comp.values() if v)
-        total = declarado if declarado is not None else suma_comp
-        sin_desglosar = (total - suma_comp) if declarado is not None else 0
+        # Un tipo ilegible («?», o texto que no es número) da None en a_piezas. Sin TOTAL escrito, la suma de los
+        # demás tipos NO es el total: es un total más chico que el real. Queda vacío (no se sabe), nunca en cero ni
+        # en la suma parcial (W30, 21-dic-2026). Con TOTAL escrito manda el TOTAL, como antes.
+        hay_ilegible = any(v is None for v in comp.values())
+        total = declarado if declarado is not None else (None if hay_ilegible else suma_comp)
+        sin_desglosar = (total - suma_comp) if (declarado is not None and not hay_ilegible) else 0
 
         aves_fin = aves.get(etiqueta)
         pct_calc = round(total / aves_fin * 100, 2) if (aves_fin and total) else None
@@ -279,6 +288,7 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
 
     # ---- alimento ----
     consumo_caseta: dict[str, float] = {}
+    ilegible_caseta: set = set()
     for f in cx.execute("SELECT * FROM alze.raw_alimento WHERE reporte_id=%s ORDER BY fila",
                         (reporte_id,)).fetchall():
         etiqueta = etiqueta_caseta(f["etiqueta_caseta"])
@@ -316,10 +326,18 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
             # la base con "consumo + EXCLUDED" haria crecer el dato en cada
             # re-ejecucion, que es justo lo que V5 detecto.
             cid = fila_c["caseta_id"]
-            consumo_caseta[cid] = (consumo_caseta.get(cid) or 0) + (a_decimal(f["consumo"]) or 0)
+            # W30 (21-dic-2026): el «?» se sumaba como 0 y la hoja firmada 26-12-14-S01 quedó con 5,968 kg menos
+            # (casetas 4 y 5 en 0 kg). Un consumo ilegible deja la caseta en «no se sabe» aunque otra parvada de la
+            # misma caseta sí se lea: medio consumo no es el consumo. La celda vacía sigue contando como nada.
+            kg = a_decimal(f["consumo"])
+            if kg is None and _celda(f["consumo"]) not in (None, ""):
+                ilegible_caseta.add(cid)
+            consumo_caseta[cid] = (consumo_caseta.get(cid) or 0) + (kg or 0)
             res["alimento_caseta"] += 1
 
     for cid, kg in consumo_caseta.items():
+        if cid in ilegible_caseta:
+            kg = None
         cx.execute("""
             INSERT INTO alze.fact_alimento_caseta (fecha,caseta_id,reporte_id,consumo_kg)
             VALUES (%s,%s,%s,%s)
@@ -351,12 +369,17 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
     cx.execute("DELETE FROM alze.validacion WHERE reporte_id=%s AND regla='V12' AND NOT resuelta",
                (reporte_id,))
     for etiqueta, motivo in res["sin_parvada"]:
+        # Si alguien ya la cerró con su causa y el hallazgo es el mismo, no se vuelve a abrir (plan de alertas, fase 2)
         cx.execute("""INSERT INTO alze.validacion
                       (reporte_id,regla,nivel,entidad,mensaje,valor_hallado,bloque,fila_etiqueta)
-                      VALUES (%s,'V12','error',%s,%s,%s,'existencia',%s)""",
+                      SELECT %s,'V12','error',%s,%s,%s,'existencia',%s
+                      WHERE NOT EXISTS (SELECT 1 FROM alze.validacion
+                          WHERE reporte_id=%s AND regla='V12' AND resuelta
+                            AND bloque='existencia' AND fila_etiqueta IS NOT DISTINCT FROM %s
+                            AND valor_hallado IS NOT DISTINCT FROM %s)""",
                    (reporte_id, f"caseta {etiqueta}",
                     "No se pudo resolver la parvada: el hecho no se escribio", motivo,
-                    str(etiqueta)))
+                    str(etiqueta), reporte_id, str(etiqueta), motivo))
     return res
 
 
@@ -374,8 +397,8 @@ def normalizar(reportes=None):
 if __name__ == "__main__":
     import sys
     for r in normalizar(sys.argv[1:] or None):
-        if r.get("error"):
-            print(f"{r['reporte_id']}: {r['error']}")
+        if r.get("error") or r.get("omitido"):
+            print(f"{r['reporte_id']}: {r.get('error') or r.get('omitido')}")
             continue
         print(f"{r['reporte_id']}: produccion={r['produccion']} existencia={r['existencia']} "
               f"alim_caseta={r['alimento_caseta']} alim_silo={r['alimento_silo']} "

@@ -949,6 +949,32 @@ CATALOGOS = {
             ("en_casilla", "Se pinta en la casilla", "booleano", None, True),
             ("descripcion", "Qué quiere decir", "texto", None, True),
         ]},
+    "causas": {
+        "tabla": "app.causa_resolucion", "pk": ["clave"], "titulo": "Causas para cerrar una marca",
+        "desc": "Por qué se cierra una marca del cotejo. «Sirve para» dice a qué colores aplica (lectura, papel, "
+                "rango, separados por espacio). La clave la usa el sistema y no se cambia; el nombre, sí.",
+        "orden": "orden, clave", "permiso_ver": "validaciones.ver", "permiso_editar": "validaciones.editar",
+        "cols": [
+            ("clave", "Clave", "texto", None, False),
+            ("nombre", "Nombre en el botón", "texto", None, True),
+            ("aplica_a", "Sirve para (lectura papel rango)", "texto", None, True),
+            ("exige_nota", "Pide nota", "booleano", None, True),
+            ("sirve_ilegible", "Sirve en una casilla «?»", "booleano", None, True),
+            ("al_corregir", "Se pone sola al corregir la casilla", "booleano", None, True),
+            ("orden", "Orden", "entero", None, True),
+            ("activa", "Activa", "booleano", None, True),
+            ("descripcion", "Qué quiere decir", "texto", None, True),
+        ]},
+    "motivos_reapertura": {
+        "tabla": "app.motivo_reapertura", "pk": ["clave"], "titulo": "Motivos para reabrir una hoja firmada",
+        "desc": "Al reabrir una hoja firmada se elige uno de estos motivos y además se escribe qué pasó.",
+        "orden": "orden, clave", "permiso_ver": "validaciones.ver", "permiso_editar": "validaciones.editar",
+        "cols": [
+            ("clave", "Clave", "texto", None, False),
+            ("nombre", "Motivo", "texto", None, True),
+            ("orden", "Orden", "entero", None, True),
+            ("activa", "Activo", "booleano", None, True),
+        ]},
 }
 
 
@@ -1323,7 +1349,7 @@ def _reprocesar(reporte_id):
     return interprete.reprocesar(reporte_id)
 
 
-def _marcas_de_hojas(filas):
+def _marcas_de_hojas(filas, estricto=False):
     """
     Pone en cada hoja de la bandeja lo que falta para firmar y cuántos puntos hay de cada color, con el MISMO _dudas
     de la grilla: una consulta por tabla para todas las hojas, no una por hoja. Así el globito de la bandeja y el de la
@@ -1341,8 +1367,9 @@ def _marcas_de_hojas(filas):
                        f"FROM {b['tabla']} WHERE reporte_id = ANY(%s) ORDER BY reporte_id, fila", (ids,)):
             crudos.setdefault(r["reporte_id"], {}).setdefault(clave, []).append(r)
     vals = {}
-    for v in todos("""SELECT * FROM alze.validacion WHERE reporte_id = ANY(%s) AND NOT resuelta AND nivel <> 'ok'""",
-                   (ids,)):
+    # las «?» cerradas con su causa también se leen: son las que le dicen a _dudas que esa casilla ya no cuenta
+    for v in todos("""SELECT * FROM alze.validacion WHERE reporte_id = ANY(%s) AND nivel <> 'ok'
+                        AND (NOT resuelta OR regla = '?')""", (ids,)):
         vals.setdefault(v["reporte_id"], []).append(v)
     origenes = _origenes()
     for f in filas:
@@ -1352,6 +1379,10 @@ def _marcas_de_hojas(filas):
             d = _dudas(bloques, vals.get(f["reporte_id"], []), {}, "", cat=cat, origenes=origenes)
             f["cuenta"], f["faltan"] = d["cuenta"], d["faltan"]
         except Exception:
+            # En la bandeja es presentación (falla abierta). Para firmar se llama con estricto=True: si no se puede
+            # contar lo que falta, no se firma (falla cerrada).
+            if estricto:
+                raise
             f["cuenta"], f["faltan"] = dict(vacio["cuenta"]), 0
 
 
@@ -1442,6 +1473,55 @@ def _catalogo_marcas():
         return marcas.catalogo_de([]), True
 
 
+def _causas():
+    """
+    app.causa_resolucion → lista de marcas.causas_de. Si la tabla no responde no se ofrece ninguna: sin causa no se
+    cierra una marca a mano (falla cerrada); corregir la casilla sigue funcionando.
+    """
+    try:
+        return marcas.causas_de(todos("SELECT * FROM app.causa_resolucion"))
+    except Exception:
+        return []
+
+
+def _exige_resolver():
+    """cotejo.firma_exige_resolver. Es un control: sólo un «false» explícito lo apaga; vacío o ilegible, exige."""
+    try:
+        return str(config("cotejo.firma_exige_resolver", "true") or "true").strip().lower() != "false"
+    except Exception:
+        return True
+
+
+def _faltan_hoja(reporte_id):
+    """(faltan, cuenta) de una hoja, con el MISMO cálculo de la grilla y la bandeja. Si falla, truena: quien firma
+    no puede seguir sin saber qué falta."""
+    fila = {"reporte_id": reporte_id}
+    _marcas_de_hojas([fila], estricto=True)
+    return fila["faltan"], fila["cuenta"]
+
+
+def _cifras_hoja(reporte_id):
+    """Las cifras de la hoja tal como están en la capa cruda, por bloque y renglón: lo que se firma y se congela."""
+    out = {}
+    for clave, b in BLOQUES.items():
+        cols = [c[0] for c in b["cols"]]
+        out[clave] = [{k: (None if v is None else str(v)) for k, v in f.items()} for f in todos(
+            f"SELECT fila, {b['etiqueta']} etiqueta, {','.join(cols)} FROM {b['tabla']} "
+            f"WHERE reporte_id=%s ORDER BY fila", (reporte_id,))]
+    return out
+
+
+def _huella_foto(reporte_id):
+    f = uno("SELECT string_agg(huella, ',' ORDER BY imagen_id) h FROM alze.imagen WHERE reporte_id=%s",
+            (reporte_id,))
+    return (f or {}).get("h")
+
+
+def _ultima_firma(reporte_id):
+    return uno("""SELECT * FROM alze.validacion_control WHERE reporte_id=%s AND resultado <> 'devuelto'
+                  ORDER BY validado_en DESC LIMIT 1""", (reporte_id,))
+
+
 def _origenes():
     """regla → origen (lectura | papel | rango | patron | catalogo), leído de app.regla_validacion.origen."""
     try:
@@ -1470,6 +1550,9 @@ def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible, cat=None, origenes=
             renglon.setdefault((clave, _etiqueta_normal(f["etiqueta"])), f["fila"])
     etiquetas = {c[0]: c[1] for b in bloques.values() for c in b["cols"]}
     out = {"celda": {}, "fila": {}, "bloque": {}, "general": [], "del_catalogo": 0}
+    # una casilla «?» que alguien cerró con «No se puede saber» (fase 2) ya no es duda: queda vacía, no en cero
+    ilegibles_cerradas = {(v.get("bloque"), _etiqueta_normal(v.get("fila_etiqueta")), v.get("campo"))
+                          for v in validaciones if v["regla"] == "?" and v.get("resuelta")}
     for v in validaciones:
         if v["nivel"] == "ok" or v.get("resuelta"):
             continue
@@ -1512,7 +1595,7 @@ def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible, cat=None, origenes=
     for clave, b in bloques.items():
         for f in b["filas"]:
             for c in b["cols"]:
-                if f[c[0]] == "?":
+                if f[c[0]] == "?" and (clave, _etiqueta_normal(f["etiqueta"]), c[0]) not in ilegibles_cerradas:
                     out["celda"].setdefault(f"{clave}|{f['fila']}|{c[0]}", []).insert(
                         0, {"regla": "?", "nivel": "ilegible", "mensaje": "Celda ilegible", "origen": "lectura",
                             "nombre": cat["lectura"]["nombre"], "esperado": None, "hallado": None, "dif": None,
@@ -1590,8 +1673,26 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
                 "siguiente": _siguiente_pendiente(fecha_dia, u["unidad_id"]),
             }
 
+    # fase 2: causas para cerrar, candado de la firma, reapertura y marcas ya cerradas
+    tabla_a_clave = {b["tabla"]: k for k, b in BLOQUES.items()}
+    corregidas = sorted({f"{tabla_a_clave.get(c['tabla'])}|{c['llave'].split('|')[1]}|{c['campo']}"
+                         for c in correcciones if c["tabla"] in tabla_a_clave and "|" in c["llave"]})
+    nombres_causa = {c["clave"]: c["nombre"] for c in _causas()}
+    cerradas = [{**v, "causa_nombre": nombres_causa.get(v.get("causa"))} for v in validaciones
+                if v["resuelta"] and v["nivel"] != "ok"][:80]
+    firma = _ultima_firma(reporte_id) if rep["estado"] == "validado" else None
+    puede_reabrir = "reportes.reabrir" in u["permisos"] and rep["estado"] == "validado"
+    yo_firme = bool(firma and (firma.get("usuario_id") == u["usuario_id"] or (
+        firma.get("persona_id") and firma.get("persona_id") == (mi_persona or {}).get("persona_id"))))
+    exige = _exige_resolver()
     return plantillas.TemplateResponse(request, "validacion.html", ctx(
         request, u, rep=rep, bloques=bloques, validaciones=validaciones, firmas=firmas,
+        causas_js=_causas(), corregidas=corregidas, cerradas=cerradas, exige_resolver=exige,
+        candado=(exige and dudas["faltan"] > 0),
+        texto_faltan=marcas.texto_faltan(dudas["cuenta"], cat),
+        firma=firma, puede_reabrir=puede_reabrir, yo_firme=yo_firme,
+        motivos=todos("SELECT clave, nombre FROM app.motivo_reapertura WHERE activa ORDER BY orden, clave")
+                if puede_reabrir else [],
         correcciones=correcciones, resumen=resumen, paso=paso, dudas=dudas,
         etiquetas_campo={c[0]: c[1] for b in BLOQUES.values() for c in b["cols"]},
         etiqueta_fila={f"{b['tabla']}|{f['fila']}": (f["etiqueta"] or "—") for b in bloques.values() for f in b["filas"]},
@@ -1640,6 +1741,7 @@ async def guardar_celdas(reporte_id: str, request: Request,
         return RedirectResponse(f"/validacion/{reporte_id}?msg="
                                 "Este reporte ya está validado: no se puede corregir.", 303)
     d = await request.form()
+    tocadas = []
     motivo = (d.get("motivo") or "Corrección de Control de Producción").strip()
     # el recorrido del día («Paso 2 de 9») sigue después de guardar: se conserva ?dia=
     dia = d.get("dia") or ""
@@ -1653,7 +1755,7 @@ async def guardar_celdas(reporte_id: str, request: Request,
         if not b or col not in [c[0] for c in b["cols"]]:
             continue
         nuevo = (valor or "").strip() or None
-        actual = uno(f"SELECT {col} v FROM {b['tabla']} WHERE reporte_id=%s AND fila=%s",
+        actual = uno(f"SELECT {col} v, {b['etiqueta']} etiqueta FROM {b['tabla']} WHERE reporte_id=%s AND fila=%s",
                      (reporte_id, int(fila)))
         if actual is None or actual["v"] == nuevo:
             continue
@@ -1664,12 +1766,35 @@ async def guardar_celdas(reporte_id: str, request: Request,
             VALUES (%s,%s,%s,%s,%s,%s,'control_produccion',%s)""",
             (b["tabla"], f"{reporte_id}|{fila}", col, actual["v"], nuevo, motivo, u["usuario"]))
         cambios += 1
+        tocadas.append((clave, col, actual["etiqueta"], actual["v"], nuevo))
 
     if not cambios:
         return RedirectResponse(f"/validacion/{reporte_id}?msg=No hubo cambios.{sufijo}", 303)
 
+    # Fase 2: corregir una casilla azul (lectura dudosa) ES cerrarla: quien corrigió miró la foto. Se cierra con la
+    # causa que el catálogo marca «al corregir» y guarda el antes y el después. Las ámbar no: se recalculan, y si ya
+    # cuadran se van solas; si no, la granja lo escribió así y alguien lo dice con su causa.
+    cerradas = 0
+    causa_auto = next((c for c in _causas() if c["al_corregir"] and "lectura" in c["aplica"]), None)
+    origenes = _origenes()
+    abiertas = todos("""SELECT validacion_id, regla, bloque, fila_etiqueta, campo FROM alze.validacion
+                        WHERE reporte_id=%s AND NOT resuelta AND nivel <> 'ok'""", (reporte_id,))
+    for clave, col, etiqueta, antes, despues in tocadas:
+        for v in abiertas:
+            if (v["bloque"] == clave and v["campo"] == col and v["fila_etiqueta"] is not None
+                    and marcas.origen_de(v["regla"], origenes) == "lectura"
+                    and _etiqueta_normal(v["fila_etiqueta"]) == _etiqueta_normal(etiqueta)):
+                ejecutar("""UPDATE alze.validacion SET resuelta=TRUE, resuelta_en=now(), resuelta_por=%s,
+                            causa=%s, nota_resolucion=%s, valor_antes=%s, valor_despues=%s
+                            WHERE validacion_id=%s AND NOT resuelta""",
+                         (u["usuario"], causa_auto and causa_auto["clave"], motivo, antes, despues,
+                          v["validacion_id"]))
+                cerradas += 1
+
     auditar(u, "correccion_celdas", "reporte", reporte_id,
-            despues={"celdas": cambios}, ip=ip_de(request), nota=motivo)
+            despues={"celdas": cambios, "lecturas_cerradas": cerradas,
+                     "casillas": [{"bloque": t[0], "campo": t[1], "renglon": t[2], "antes": t[3], "despues": t[4]}
+                                  for t in tocadas][:60]}, ip=ip_de(request), nota=motivo)
     error = _reprocesar(reporte_id)
     msg = (f"{cambios} celda(s) corregidas; se recalcularon los datos y las validaciones."
            if not error else f"{cambios} celda(s) corregidas, pero falló el recálculo: {error}")
@@ -1681,10 +1806,26 @@ async def firmar(reporte_id: str, request: Request, u=Depends(requiere("reportes
     rep = uno("SELECT * FROM alze.reporte WHERE reporte_id=%s", (reporte_id,))
     if not rep:
         raise HTTPException(404, detail="Ese reporte no existe.")
+    if u["unidad_id"] and rep["unidad_id"] != u["unidad_id"]:
+        raise HTTPException(403, detail="Ese reporte es de otra unidad.")
+    if rep["estado"] == "validado":
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=Esta hoja ya está firmada. Para cambiarla, "
+                                "alguien distinto de quien la firmó la reabre con su motivo.", 303)
     d = await request.form()
     resultado = d.get("resultado")
     if resultado not in ("aprobado", "aprobado_con_correcciones", "devuelto"):
         return RedirectResponse(f"/validacion/{reporte_id}?msg=Dictamen no reconocido.", 303)
+    # El candado (plan de alertas, fase 2). Lo revisa el servidor: el botón apagado de la pantalla no detiene un
+    # POST a mano. Devolver sí se puede con marcas abiertas: es justo para eso.
+    try:
+        faltan, cuenta = _faltan_hoja(reporte_id)
+    except Exception:
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=No se firmó: no se pudo contar lo que falta para "
+                                "firmar. Es una falla del servidor, no de la hoja; avisa a sistemas.", 303)
+    if resultado != "devuelto" and faltan and _exige_resolver():
+        cat, _ = _catalogo_marcas()
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=No se firmó, {marcas.texto_faltan(cuenta, cat)}. "
+                                "Cierra cada marca con su causa, o corrige la casilla, y vuelve a firmar.", 303)
     observaciones = (d.get("observaciones") or "").strip() or None
     if resultado == "devuelto" and not observaciones:
         return RedirectResponse(f"/validacion/{reporte_id}?msg="
@@ -1705,11 +1846,15 @@ async def firmar(reporte_id: str, request: Request, u=Depends(requiere("reportes
     corregidas = uno("""SELECT count(*) n FROM alze.correccion
                         WHERE llave LIKE %s""", (f"{reporte_id}|%",))["n"]
 
+    # La huella de lo que se firma: las cifras y la foto. Al reabrir se compara y la bitácora dice si cambió algo.
+    cifras = _cifras_hoja(reporte_id)
     ejecutar("""INSERT INTO alze.validacion_control
-        (reporte_id,resultado,validado_por,observaciones,campos_corregidos,usuario_id,persona_id)
-        VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+        (reporte_id,resultado,validado_por,observaciones,campos_corregidos,usuario_id,persona_id,
+         huella_cifras,huella_foto,cifras,sin_resolver)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)""",
         (reporte_id, resultado, nombre_firma or u["nombre"], observaciones,
-         corregidas, u["usuario_id"], persona_id))
+         corregidas, u["usuario_id"], persona_id,
+         marcas.huella(cifras), _huella_foto(reporte_id), json.dumps(cifras), faltan))
 
     nuevo_estado = "devuelto" if resultado == "devuelto" else "validado"
     ejecutar("UPDATE alze.reporte SET estado=%s WHERE reporte_id=%s", (nuevo_estado, reporte_id))
@@ -1718,19 +1863,173 @@ async def firmar(reporte_id: str, request: Request, u=Depends(requiere("reportes
                   "fact_alimento_silo", "fact_envases"):
         ejecutar(f"UPDATE alze.{tabla} SET estado=%s WHERE reporte_id=%s AND vigente",
                  (estado_dato, reporte_id))
-    if nuevo_estado == "validado":
-        ejecutar("""UPDATE alze.validacion SET resuelta=TRUE, resuelta_en=now(),
-                    resuelta_por=%s, nota_resolucion='Cerrada al firmar el reporte'
-                    WHERE reporte_id=%s AND NOT resuelta""", (u["usuario"], reporte_id))
+    # Hasta el 21-dic, firmar cerraba aquí todas las marcas abiertas con «Cerrada al firmar el reporte»: la hoja
+    # 26-12-14-S01 se firmó con 5 «?» que nadie miró (W30). Ya no: una marca se cierra con su causa o no se cierra.
 
     auditar(u, "dictamen", "reporte", reporte_id,
             despues={"resultado": resultado, "firma": nombre_firma or u["nombre"],
-                     "capturo": u["usuario"]}, ip=ip_de(request), nota=observaciones)
+                     "capturo": u["usuario"], "sin_resolver": faltan,
+                     "huella_cifras": marcas.huella(cifras)}, ip=ip_de(request), nota=observaciones)
     delegada = " (firmaste a nombre de otra persona)" if (
         nombre_firma and nombre_firma != u["nombre"]) else ""
     return RedirectResponse(
         f"/validacion/{reporte_id}?msg=Dictamen registrado: {resultado.replace('_',' ')}"
         f"{delegada}.", 303)
+
+
+@app.post("/validacion/{reporte_id}/resolver")
+async def resolver_marca(reporte_id: str, request: Request, u=Depends(requiere("reportes.corregir"))):
+    """
+    Cerrar una marca diciendo POR QUÉ (plan de alertas, fase 2). Se cierran las marcas del color que manda en esa
+    casilla, renglón o bloque: una «?» y su R5 son un solo punto y se cierran juntas. Todo se revisa aquí, no en la
+    pantalla: que la marca sea de esta hoja, que la causa sirva para ese color, que traiga nota si la pide, y que la
+    hoja no esté firmada.
+    """
+    rep = uno("SELECT * FROM alze.reporte WHERE reporte_id=%s", (reporte_id,))
+    if not rep:
+        raise HTTPException(404, detail="Ese reporte no existe.")
+    if u["unidad_id"] and rep["unidad_id"] != u["unidad_id"]:
+        raise HTTPException(403, detail="Ese reporte es de otra unidad.")
+    d = await request.form()
+    dia = d.get("dia") or ""
+    sufijo = f"&dia={dia}" if _fecha_o_none(dia) else ""
+
+    def volver(m):
+        return RedirectResponse(f"/validacion/{reporte_id}?msg={m}{sufijo}", 303)
+
+    if rep["estado"] == "validado":
+        return volver("Esta hoja ya está firmada: para cerrar una marca primero hay que reabrirla.")
+    causa = {c["clave"]: c for c in _causas()}.get((d.get("causa") or "").strip())
+    nota = (d.get("nota") or "").strip()[:500]
+    ids = sorted({int(x) for x in (d.get("ids") or "").split(",") if x.strip().isdigit()})
+    elegidas = todos("""SELECT * FROM alze.validacion WHERE reporte_id=%s AND validacion_id = ANY(%s)
+                        AND NOT resuelta""", (reporte_id, ids)) if ids else []
+    if len(elegidas) != len(ids):
+        return volver("Alguna de esas marcas ya estaba cerrada o no es de esta hoja: recarga la página.")
+    if any(v["nivel"] in ("ok", "no_verificable") for v in elegidas):
+        return volver("Lo que no se pudo comprobar no se cierra: no detiene la firma.")
+    reglas_origen = _origenes()
+    origenes = {marcas.origen_de(v["regla"], reglas_origen) for v in elegidas}
+
+    ilegible = None
+    punto = (d.get("ilegible") or "").strip()
+    if punto:
+        partes = punto.split("|")
+        b = BLOQUES.get(partes[0]) if len(partes) == 3 else None
+        if b and partes[1].isdigit() and partes[2] in [c[0] for c in b["cols"]]:
+            f = uno(f"SELECT {b['etiqueta']} etiqueta, {partes[2]} v FROM {b['tabla']} "
+                    f"WHERE reporte_id=%s AND fila=%s", (reporte_id, int(partes[1])))
+            if f and f["v"] == "?":
+                ilegible = {"bloque": partes[0], "campo": partes[2], "etiqueta": f["etiqueta"]}
+                origenes.add("lectura")
+        if not ilegible:
+            return volver("Esa casilla ya no dice «?»: recarga la hoja.")
+    if any(o not in marcas.EN_CASILLA for o in origenes):
+        return volver("Esa marca no se cierra aquí: es del catálogo de parvadas.")
+    error = marcas.error_de_causa(causa, origenes, bool(ilegible), nota)
+    if error:
+        return volver(error)
+
+    # el antes y el después de cada marca de casilla: hoy son el mismo valor (no se corrigió nada al cerrarla)
+    crudos = {}
+    for clave in {v["bloque"] for v in elegidas if v.get("bloque") in BLOQUES}:
+        b = BLOQUES[clave]
+        crudos[clave] = {_etiqueta_normal(f["etiqueta"]): f for f in todos(
+            f"SELECT {b['etiqueta']} etiqueta, * FROM {b['tabla']} WHERE reporte_id=%s", (reporte_id,))}
+
+    def valor_de(v):
+        if not v.get("campo") or v.get("fila_etiqueta") is None:
+            return None
+        f = crudos.get(v.get("bloque"), {}).get(_etiqueta_normal(v["fila_etiqueta"]))
+        return None if not f else f.get(v["campo"])
+
+    for v in elegidas:
+        val = valor_de(v)
+        ejecutar("""UPDATE alze.validacion SET resuelta=TRUE, resuelta_en=now(), resuelta_por=%s, causa=%s,
+                    nota_resolucion=%s, valor_antes=%s, valor_despues=%s
+                    WHERE validacion_id=%s AND NOT resuelta""",
+                 (u["usuario"], causa["clave"], nota or causa["nombre"], val, val, v["validacion_id"]))
+    if ilegible:
+        ejecutar("""INSERT INTO alze.validacion
+                    (reporte_id,regla,nivel,entidad,mensaje,bloque,fila_etiqueta,campo,
+                     resuelta,resuelta_en,resuelta_por,causa,nota_resolucion,valor_antes,valor_despues)
+                    VALUES (%s,'?','warn',%s,'Celda ilegible',%s,%s,%s,TRUE,now(),%s,%s,%s,'?','?')""",
+                 (reporte_id, f"{ilegible['etiqueta']} · {ilegible['campo']}", ilegible["bloque"],
+                  ilegible["etiqueta"], ilegible["campo"], u["usuario"], causa["clave"], nota or causa["nombre"]))
+    auditar(u, "marca_cerrar", "reporte", reporte_id,
+            despues={"causa": causa["clave"], "marcas": [{"id": v["validacion_id"], "regla": v["regla"],
+                                                          "valor": valor_de(v)} for v in elegidas],
+                     "ilegible": punto or None},
+            ip=ip_de(request), nota=nota or causa["nombre"])
+    n = len(elegidas) + (1 if ilegible else 0)
+    return volver(f"Cerrada con «{causa['nombre']}» ({n} marca(s)).")
+
+
+@app.post("/validacion/{reporte_id}/reabrir")
+async def reabrir_firmada(reporte_id: str, request: Request, u=Depends(requiere("reportes.reabrir"))):
+    """
+    Reabrir una hoja FIRMADA (plan de alertas, fase 2). La reabre alguien distinto de quien la firmó, con un motivo
+    del catálogo y lo que pasó en sus palabras. Antes de dejar cambiar nada, la bitácora guarda las cifras firmadas y
+    si cambiaron después de firmar (huella). La hoja vuelve a «transcrito», sin cotejo, y se recalcula con las reglas
+    de hoy.
+    """
+    rep = uno("SELECT * FROM alze.reporte WHERE reporte_id=%s", (reporte_id,))
+    if not rep:
+        raise HTTPException(404, detail="Ese reporte no existe.")
+    if u["unidad_id"] and rep["unidad_id"] != u["unidad_id"]:
+        raise HTTPException(403, detail="Ese reporte es de otra unidad.")
+    if rep["estado"] != "validado":
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=Esa hoja no está firmada: no hay nada que reabrir.",
+                                303)
+    d = await request.form()
+    firma = _ultima_firma(reporte_id)
+    mi = uno("SELECT persona_id FROM app.usuario WHERE usuario_id=%s", (u["usuario_id"],)) or {}
+    if firma and (firma.get("usuario_id") == u["usuario_id"]
+                  or (firma.get("persona_id") and firma.get("persona_id") == mi.get("persona_id"))):
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=No se reabrió: la reabre alguien distinto de quien "
+                                "la firmó. Así, la persona que firmó no puede cambiar lo que ella misma firmó.", 303)
+    motivo = uno("SELECT clave, nombre FROM app.motivo_reapertura WHERE clave=%s AND activa",
+                 ((d.get("motivo") or "").strip(),))
+    texto = (d.get("texto") or "").strip()[:800]
+    if not motivo:
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=No se reabrió: elige el motivo.", 303)
+    if len(texto) < 10:
+        return RedirectResponse(f"/validacion/{reporte_id}?msg=No se reabrió: escribe qué pasó, al menos una "
+                                "frase. Queda en la bitácora junto con las cifras firmadas.", 303)
+
+    cifras = _cifras_hoja(reporte_id)
+    huella_hoy = marcas.huella(cifras)
+    firmada = (firma or {}).get("huella_cifras")
+    # Hasta el 21-dic la firma cerraba sola todas las marcas abiertas («Cerrada al firmar el reporte»), sin causa y
+    # sin que nadie las viera. Al reabrir vuelven a quedar abiertas: firmar no es revisar. Las que alguien cerró con
+    # su causa se quedan cerradas.
+    sin_revisar = [r["validacion_id"] for r in todos(
+        """SELECT validacion_id FROM alze.validacion WHERE reporte_id=%s AND resuelta AND causa IS NULL
+             AND nota_resolucion = 'Cerrada al firmar el reporte'""", (reporte_id,))]
+    auditar(u, "reporte_reabrir", "reporte", reporte_id,
+            antes={"estado": "validado", "firma": (firma or {}).get("validacion_control_id"),
+                   "firmo": (firma or {}).get("validado_por"),
+                   "firmado_en": str((firma or {}).get("validado_en") or ""),
+                   "huella_firmada": firmada, "huella_al_reabrir": huella_hoy,
+                   "cambio_despues_de_firmar": None if not firmada else firmada != huella_hoy,
+                   "huella_foto": (firma or {}).get("huella_foto"),
+                   "marcas_cerradas_al_firmar": sin_revisar,
+                   "cifras": cifras},
+            despues={"estado": "transcrito", "motivo": motivo["clave"]},
+            ip=ip_de(request), nota=f"{motivo['nombre']}: {texto}")
+    ejecutar("""UPDATE alze.reporte SET estado='transcrito', cotejado_en=NULL, cotejado_por=NULL, cotejo_nota=NULL
+                WHERE reporte_id=%s""", (reporte_id,))
+    if sin_revisar:
+        ejecutar("""UPDATE alze.validacion SET resuelta=FALSE, resuelta_en=NULL, resuelta_por=NULL, nota_resolucion=NULL
+                    WHERE validacion_id = ANY(%s)""", (sin_revisar,))
+    for t in ("fact_produccion", "fact_existencia", "fact_alimento_caseta", "fact_alimento_silo", "fact_envases"):
+        ejecutar(f"UPDATE alze.{t} SET estado='provisional' WHERE reporte_id=%s AND vigente", (reporte_id,))
+    error = _reprocesar(reporte_id)
+    aviso = "" if not error else f" Ojo: el recálculo falló ({error})."
+    cambio = " Las cifras habían cambiado después de firmar: queda dicho en la bitácora." if (
+        firmada and firmada != huella_hoy) else ""
+    return RedirectResponse(f"/validacion/{reporte_id}?msg=Hoja reabierta: vuelve a cotejo y a firma. Las cifras "
+                            f"firmadas quedaron en la bitácora.{cambio}{aviso}", 303)
 
 
 # ===================================================================== B4
@@ -2717,6 +3016,10 @@ def ver_dia(fecha: str, request: Request, u=Depends(requiere("reportes.ver"))):
     dia = _dia_o_404(fecha)
     resumen = uno("SELECT * FROM alze.v_dia WHERE fecha=%s", (dia,))
     reportes = _reportes_del_dia(dia, u["unidad_id"])
+    # fase 2: lo que falta para firmar cada hoja, con el mismo cálculo del cotejo (y el candado del cierre)
+    _marcas_de_hojas(reportes)
+    exige = _exige_resolver()
+    con_marcas = [r for r in reportes if r["estado"] != "validado" and r.get("faltan")]
     fotos_sin_leer = todos("""
         SELECT imagen_id, nombre_origen, recibida_en, remitente, estado, nota
         FROM alze.imagen
@@ -2727,6 +3030,7 @@ def ver_dia(fecha: str, request: Request, u=Depends(requiere("reportes.ver"))):
         request, u, dia=dia, resumen=resumen, reportes=reportes,
         fotos_sin_leer=fotos_sin_leer,
         siguiente=_siguiente_pendiente(dia, u["unidad_id"]),
+        con_marcas=con_marcas if exige else [], exige_resolver=exige,
         exigir_cotejo=(config("flujo.exigir_cotejo", "true") == "true"),
         personas=todos("""SELECT persona_id, nombre, tipo FROM app.persona
                           WHERE activa ORDER BY nombre"""),
@@ -2798,6 +3102,20 @@ async def cerrar_dia(fecha: str, request: Request, u=Depends(requiere("reportes.
             f"/dia/{dia}?msg=Faltan {len(sin_cotejar)} reporte(s) por cotejar. "
             "Primero se compara cada foto contra su interpretación; después se firma.", 303)
 
+    # El candado también aquí (fase 2): firmar el día no es la puerta trasera de firmar foto por foto.
+    por_firmar = [r for r in reportes if r["estado"] != "validado"]
+    try:
+        _marcas_de_hojas(por_firmar, estricto=True)
+    except Exception:
+        return RedirectResponse(f"/dia/{dia}?msg=No se firmó: no se pudo contar lo que falta para firmar. "
+                                "Es una falla del servidor, no de las hojas; avisa a sistemas.", 303)
+    con_marcas = [r for r in por_firmar if r["faltan"]]
+    if con_marcas and _exige_resolver():
+        lista = ", ".join(f"{r['unidad_id']} ({r['faltan']})" for r in con_marcas)
+        return RedirectResponse(
+            f"/dia/{dia}?msg=No se firmó: {len(con_marcas)} hoja(s) tienen puntos sin resolver, {lista}. "
+            "Ábrelas, cierra cada marca con su causa y vuelve a cerrar el día.", 303)
+
     persona_id = d.get("persona_id") or None
     persona_id = int(persona_id) if persona_id else None
     if not persona_id:
@@ -2824,11 +3142,14 @@ async def cerrar_dia(fecha: str, request: Request, u=Depends(requiere("reportes.
                   "fact_alimento_silo", "fact_envases"):
             ejecutar(f"UPDATE alze.{t} SET estado='validado' "
                      f"WHERE reporte_id=%s AND vigente", (r["reporte_id"],))
+        cifras = _cifras_hoja(r["reporte_id"])
         ejecutar("""INSERT INTO alze.validacion_control
-                    (reporte_id,resultado,validado_por,usuario_id,persona_id,observaciones)
-                    VALUES (%s,'aprobado',%s,%s,%s,%s)""",
+                    (reporte_id,resultado,validado_por,usuario_id,persona_id,observaciones,
+                     huella_cifras,huella_foto,cifras,sin_resolver)
+                    VALUES (%s,'aprobado',%s,%s,%s,%s,%s,%s,%s::jsonb,%s)""",
                  (r["reporte_id"], nombre_firma, u["usuario_id"], persona_id,
-                  nota or "Firmado en el cierre del día"))
+                  nota or "Firmado en el cierre del día",
+                  marcas.huella(cifras), _huella_foto(r["reporte_id"]), json.dumps(cifras), r.get("faltan") or 0))
         firmados += 1
 
     ejecutar("""INSERT INTO alze.cierre_dia (fecha,usuario_id,usuario_txt,persona_id,reportes,nota)

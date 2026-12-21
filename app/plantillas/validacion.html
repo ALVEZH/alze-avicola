@@ -14,7 +14,10 @@
 {% endif %}
 <h1>{{ rep.unidad }} &middot; {{ rep.fecha.strftime('%d/%m/%Y') }}</h1>
 <p class="sub">
-{% if rep.estado=='validado' %}<span class="eti ok">validado</span> Este reporte ya está firmado. Los datos son reales.
+{% if rep.estado=='validado' and dudas.faltan %}<span class="eti wa">firmada con {{ dudas.faltan }} sin resolver</span>
+Se firmó con puntos abiertos (antes del candado del 21-dic, o con el candado apagado). Sus cifras no cambian solas; para
+corregirlas, alguien distinto de quien firmó la reabre.
+{% elif rep.estado=='validado' %}<span class="eti ok">validado</span> Este reporte ya está firmado. Los datos son reales.
 {% elif rep.estado=='devuelto' %}<span class="eti er">devuelto</span> Requiere volver a transcribirse.
 {% else %}<span class="eti wa">{{ rep.estado|replace('_',' ') }}</span> Los datos son <b>provisionales</b> hasta que se firme.{% endif %}
 </p>
@@ -23,7 +26,7 @@
 <div class="dato"><div class="t">Casetas</div><div class="n">{{ resumen.casetas }}</div></div>
 <div class="dato"><div class="t">Piezas</div><div class="n">{{ '{:,}'.format(resumen.piezas) }}</div></div>
 <div class="dato {% if dudas.faltan %}wa{% else %}ok{% endif %}">
-  <div class="t">Falta para firmar</div>
+  <div class="t">{% if rep.estado == 'validado' %}Sin resolver al firmar{% else %}Falta para firmar{% endif %}</div>
   <div class="n">{% if dudas.faltan %}<span class="globito" style="font-size:19px" title="Puntos por resolver antes de poder firmar"><svg aria-hidden="true" style="width:16px;height:16px"><use href="#i-candado"/></svg>{{ dudas.faltan }}</span>{% else %}0{% endif %}</div></div>
 <div class="dato"><div class="t">Correcciones</div><div class="n">{{ correcciones|length }}</div></div>
 </div>
@@ -48,7 +51,7 @@
 </div>
 
 {% for d in dudas.general %}{% set o = dudas.origen['general|' ~ loop.index0] %}
-<div class="nota-bloque {{ dudas.clase['general|' ~ loop.index0] }}">{% if o != 'gris' %}<span class="fig m-{{ o }}" aria-hidden="true">{{ marcas_cat[o].simbolo }}</span> <b>{{ marcas_cat[o].nombre }}</b> &middot; {% endif %}<b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
+<div class="nota-bloque duda {{ dudas.clase['general|' ~ loop.index0] }}" tabindex="0" data-dudas='{{ [d]|tojson }}'>{% if o != 'gris' %}<span class="fig m-{{ o }}" aria-hidden="true">{{ marcas_cat[o].simbolo }}</span> <b>{{ marcas_cat[o].nombre }}</b> &middot; {% endif %}<b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
   {% if d.dif %}&middot; la cuenta da <code>{{ d.dif.esperado }}</code>, el papel dice <code>{{ d.dif.hallado }}</code>: <b>{{ d.dif.texto }}</b>{% elif d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
   {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
 {% endfor %}
@@ -69,7 +72,7 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
 {% for clave, b in bloques.items() %}
   <div class="grupo">{{ b.titulo }}</div>
   {% for d in dudas.bloque.get(clave, []) %}{% set o = 'gris' if d.nivel == 'no_verificable' else d.origen %}
-  <div class="nota-bloque m-{{ o }}">{% if o != 'gris' %}<span class="fig m-{{ o }}" aria-hidden="true">{{ marcas_cat[o].simbolo }}</span> <b>{{ marcas_cat[o].nombre }}</b> &middot; {% endif %}<b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
+  <div class="nota-bloque duda m-{{ o }}" tabindex="0" data-dudas='{{ [d]|tojson }}'>{% if o != 'gris' %}<span class="fig m-{{ o }}" aria-hidden="true">{{ marcas_cat[o].simbolo }}</span> <b>{{ marcas_cat[o].nombre }}</b> &middot; {% endif %}<b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
     {% if d.dif %}&middot; la cuenta da <code>{{ d.dif.esperado }}</code>, el papel dice <code>{{ d.dif.hallado }}</code>: <b>{{ d.dif.texto }}</b>{% elif d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
     {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
   {% endfor %}
@@ -79,7 +82,7 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
   <tr{% if df %} class="duda-fila {{ dudas.clase[kf] }}"{% endif %}>
     <td{% if df %} class="duda {{ dudas.clase[kf] }}" tabindex="0" data-dudas='{{ df|tojson }}' data-fig="{{ marcas_cat[dudas.origen[kf]].simbolo if dudas.origen[kf] != 'gris' else '' }}"{% endif %}><b>{{ f.etiqueta or '—' }}</b></td>
     {% for c in b.cols %}{% set k = kf ~ '|' ~ c[0] %}{% set dc = dudas.celda.get(k) %}
-    <td{% if dc %} class="duda {{ dudas.clase[k] }}" data-dudas='{{ dc|tojson }}' data-fig="{{ marcas_cat[dudas.origen[k]].simbolo if dudas.origen[k] != 'gris' else '' }}"{% if not editable %} tabindex="0"{% endif %}{% endif %}>{% if editable %}
+    <td{% if dc %} class="duda {{ dudas.clase[k] }}" data-punto="{{ k }}" data-dudas='{{ dc|tojson }}' data-fig="{{ marcas_cat[dudas.origen[k]].simbolo if dudas.origen[k] != 'gris' else '' }}"{% if not editable %} tabindex="0"{% endif %}{% endif %}>{% if editable %}
       {% set cero = clave == 'produccion' and c[0] != 'pct_prod' %}
       <input name="c|{{ clave }}|{{ f.fila }}|{{ c[0] }}" value="{{ f[c[0]] if f[c[0]] is not none else '' }}"
         class="celda {% if f[c[0]] == '?' %}nulo{% endif %}" form="frmceldas"
@@ -135,14 +138,45 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
 <td class="ayuda">{{ f.observaciones or '' }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
 
+{% if puede_reabrir %}
+<div class="grupo">Reabrir esta hoja firmada</div>
+<div class="tarjeta">
+{% if yo_firme %}
+  <p class="ayuda" style="margin:0"><button class="sec" disabled>Reabrir</button>
+  Tú la firmaste ({{ firma.validado_por }}): la reabre alguien distinto, para que quien firma no pueda cambiar lo que
+  firmó.</p>
+{% else %}
+<form method="post" action="/validacion/{{ rep.reporte_id }}/reabrir">
+  <p class="ayuda" style="margin-top:0">La hoja vuelve a cotejo y a firma. Antes, la bitácora guarda las cifras como
+  quedaron firmadas{% if firma %} por <b>{{ firma.validado_por }}</b> el {{ firma.validado_en.strftime('%d/%m/%Y %H:%M') }} UTC{% endif %},
+  y dice si cambiaron después de firmar.</p>
+  <div class="fila2">
+    <div class="campo"><label>Motivo</label><select name="motivo" required>
+      <option value="">Elige…</option>
+      {% for m in motivos %}<option value="{{ m.clave }}">{{ m.nombre }}</option>{% endfor %}</select></div>
+    <div class="campo"><label>Qué pasó</label><input name="texto" required minlength="10"
+      placeholder="Por ejemplo: el bueno de las casetas 1 y 5 quedó vacío por el «=»"></div>
+  </div>
+  <button class="sec">Reabrir la hoja</button>
+</form>
+{% endif %}
+</div>
+{% endif %}
+
 {% if puede_firmar and rep.estado != 'validado' %}
 <div class="grupo">Dictamen</div>
 <div class="tarjeta"><form method="post" action="/validacion/{{ rep.reporte_id }}/dictamen">
+{% if candado %}
+<div class="aviso w" id="candado"><span class="globito" style="margin-right:6px"><svg aria-hidden="true"><use href="#i-candado"/></svg>{{ dudas.faltan }}</span>
+<b>Todavía no se puede aprobar: {{ texto_faltan }}.</b> Cierra cada marca con su causa (pasa el mouse sobre la casilla)
+o corrígela con lo que dice la foto. <a href="#" onclick="siguienteDuda();return false">Ir a la primera</a>.
+Devolver sí se puede.</div>
+{% endif %}
 <div class="fila2">
   <div class="campo"><label>Resultado</label><select name="resultado">
-    <option value="aprobado">Aprobado</option>
-    <option value="aprobado_con_correcciones">Aprobado con correcciones</option>
-    <option value="devuelto">Devuelto</option></select></div>
+    <option value="aprobado"{% if candado %} disabled{% endif %}>Aprobado{% if candado %} — {{ texto_faltan }}{% endif %}</option>
+    <option value="aprobado_con_correcciones"{% if candado %} disabled{% endif %}>Aprobado con correcciones{% if candado %} — {{ texto_faltan }}{% endif %}</option>
+    <option value="devuelto"{% if candado %} selected{% endif %}>Devuelto</option></select></div>
   <div class="campo"><label>Quién firma como responsable</label>
     <select name="persona_id">
       <option value="">{{ u.nombre }} (yo)</option>
@@ -155,6 +189,20 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
   placeholder="Obligatorio si se devuelve"></div>
 <button>Registrar dictamen</button>
 </form></div>
+{% endif %}
+
+{% if cerradas %}
+<div class="grupo">Marcas cerradas</div>
+<div class="tabla"><table><thead><tr><th>Cuándo</th><th>Dónde</th><th>Marca</th><th>Causa</th><th>Valor</th>
+<th>Quién</th><th>Nota</th></tr></thead><tbody>
+{% for v in cerradas %}<tr>
+<td class="ayuda">{{ v.resuelta_en.strftime('%d/%m %H:%M') if v.resuelta_en else '' }}</td>
+<td>{{ v.fila_etiqueta or v.entidad or '' }}{% if v.campo %} · <b>{{ etiquetas_campo.get(v.campo, v.campo) }}</b>{% endif %}</td>
+<td class="ayuda">{{ 'Celda ilegible' if v.regla == '?' else v.mensaje[:70] }} <span style="opacity:.7">({{ v.regla }})</span></td>
+<td>{% if v.causa_nombre %}<b>{{ v.causa_nombre }}</b>{% else %}<span class="ayuda">sin causa (antes del 21-dic)</span>{% endif %}</td>
+<td class="ayuda">{% if v.valor_antes is not none and v.valor_antes != v.valor_despues %}{{ v.valor_antes }} → <b>{{ v.valor_despues if v.valor_despues is not none else 'vacío' }}</b>{% elif v.valor_despues is not none %}{{ v.valor_despues }}{% endif %}</td>
+<td class="ayuda">{{ v.resuelta_por or '' }}</td><td class="ayuda">{{ (v.nota_resolucion or '')[:120] }}</td>
+</tr>{% endfor %}</tbody></table></div>
 {% endif %}
 
 {% if correcciones %}
@@ -185,7 +233,13 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
   cambia de tamaño desde la esquina; se queda donde la dejes.</div>
 </div>
 {% endif %}
-<div id="globo" role="tooltip"></div>
+<div id="globo" role="dialog" aria-label="Qué pasa en esta casilla"></div>
+{% if editable %}
+<form method="post" action="/validacion/{{ rep.reporte_id }}/resolver" id="frmresolver" style="display:none">
+  <input type="hidden" name="ids"><input type="hidden" name="ilegible"><input type="hidden" name="causa">
+  <input type="hidden" name="nota">{% if paso %}<input type="hidden" name="dia" value="{{ paso.dia }}">{% endif %}
+</form>
+{% endif %}
 
 <script>
 // ---- la foto, en una ventana emergente que se mueve y recuerda dónde quedó (F17)
@@ -230,9 +284,44 @@ const foto=(function(){
 // ---- el globo: qué pasa y qué hacer, al pasar el mouse o al pararse en la celda
 const globo=document.getElementById('globo');
 const EDITABLE={{ 'true' if editable else 'false' }};
+const rep_firmada={{ 'true' if rep.estado == 'validado' else 'false' }};
 let tGlobo=null;
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 const MARCAS={{ marcas_js|tojson }};
+const CAUSAS={{ causas_js|tojson }};
+const CORREGIDAS=new Set({{ corregidas|tojson }});
+const EN_CASILLA=['lectura','papel','rango'];
+// Lo que se puede cerrar en este punto: las marcas del color que manda (la primera de la lista ya ordenada)
+function cerrables(lista, punto){
+  const vivas=lista.filter(d=>d.nivel!=='no_verificable' && EN_CASILLA.includes(d.origen));
+  if(!vivas.length) return null;
+  const origen=vivas[0].origen, delOrigen=vivas.filter(d=>d.origen===origen);
+  const ilegible=delOrigen.some(d=>d.regla==='?');
+  let causas=CAUSAS.filter(c=>c.aplica.includes(origen) && (!ilegible || c.sirve_ilegible));
+  // la que se propone primero: «la foto dice otra cosa» si la casilla ya se corrigió; si no, la del orden
+  if(punto && CORREGIDAS.has(punto)) causas=[...causas.filter(c=>c.al_corregir),...causas.filter(c=>!c.al_corregir)];
+  else causas=[...causas.filter(c=>!c.al_corregir),...causas.filter(c=>c.al_corregir)];
+  return {origen, ilegible, ids:delOrigen.map(d=>d.id).filter(x=>x!=null), causas};
+}
+function bloqueCerrar(lista, punto){
+  if(!EDITABLE) return '';
+  const c=cerrables(lista, punto); if(!c || !c.causas.length) return '';
+  let h='<div class="cerrar"><div class="t">'+(c.ilegible?'Escribe en la casilla lo que dice la foto y guarda. Si de verdad no se lee:':'¿Por qué queda así? Ciérrala con su causa:')+'</div>';
+  c.causas.forEach((x,i)=>{ h+='<button type="button" class="'+(i?'sec ':'')+'mini causa" data-causa="'+esc(x.clave)+'" title="'+esc(x.descripcion)+'">'+esc(x.nombre)+(x.exige_nota?' ✎':'')+'</button>'; });
+  h+='<input class="nota" placeholder="nota'+(c.causas.some(x=>x.exige_nota)?' (✎ la pide)':' (opcional)')+'" maxlength="500"><div class="err" role="alert"></div></div>';
+  return h;
+}
+let puntoGlobo=null, listaGlobo=[];
+globo.addEventListener('click',e=>{
+  const b=e.target.closest('button.causa'); if(!b) return;
+  const c=cerrables(listaGlobo, puntoGlobo); if(!c) return;
+  const causa=CAUSAS.find(x=>x.clave===b.dataset.causa), nota=globo.querySelector('input.nota').value.trim(), err=globo.querySelector('.err');
+  if(causa.exige_nota && nota.length<3){ err.textContent='«'+causa.nombre+'» pide escribir la explicación en la nota.'; globo.querySelector('input.nota').focus(); return; }
+  if(document.querySelector('input.celda.tocada')){ err.textContent='Tienes correcciones sin guardar: guárdalas primero (Ctrl+Enter) y luego cierra la marca.'; return; }
+  const f=document.getElementById('frmresolver');
+  f.ids.value=c.ids.join(','); f.ilegible.value=c.ilegible?(puntoGlobo||''):''; f.causa.value=causa.clave; f.nota.value=nota;
+  b.disabled=true; f.submit();
+});
 function cabeza(d){
   if(d.nivel==='no_verificable') return '<div class="cab-marca"><span class="eti gr">no se pudo comprobar</span></div>';
   const m=MARCAS[d.origen]||{nombre:d.origen,simbolo:''};
@@ -241,27 +330,32 @@ function cabeza(d){
 function pintaGlobo(td){
   let lista=[]; try{ lista=JSON.parse(td.dataset.dudas||'[]'); }catch(e){}
   if(!lista.length) return;
+  // si el usuario está escribiendo la nota de otra marca, no se le cambia el globo debajo
+  if(globo.classList.contains('visible') && globo.contains(document.activeElement) && listaGlobo!==lista && puntoGlobo!==td.dataset.punto) return;
+  listaGlobo=lista; puntoGlobo=td.dataset.punto||null;
   globo.innerHTML=lista.map(d=>{
     let h='<div class="d">'+cabeza(d)+esc(d.mensaje)+(d.regla&&d.regla!=='?'?' <span class="ev" style="display:inline">('+esc(d.regla)+')</span>':'');
     if(d.dif) h+='<div class="dif">La cuenta da <code>'+esc(d.dif.esperado)+'</code>; el papel dice <code>'+esc(d.dif.hallado)+'</code>: <b>'+esc(d.dif.texto)+'</b></div>';
     else if(d.esperado!=null) h+='<div class="ev">'+(d.origen==='lectura'?'lectura 1 <code>'+esc(d.esperado)+'</code> &middot; lectura 2 <code>'+esc(d.hallado)+'</code>':'esperado <code>'+esc(d.esperado)+'</code> &middot; hallado <code>'+esc(d.hallado)+'</code>')+'</div>';
     if(d.que_hacer) h+='<div class="q"><b>Qué hacer:</b> '+esc(d.que_hacer)+'</div>';
     return h+'</div>';
-  }).join('')+'<div class="pie">'+(EDITABLE?'Corrige y guarda: se recalcula, y la marca se va si ya cuadra.':'Corregir es de quien tiene permiso de corregir (perfil Operador); aquí sólo se consulta.')+'</div>';
+  }).join('')+bloqueCerrar(lista, puntoGlobo)+'<div class="pie">'+(EDITABLE?'Corrige y guarda: se recalcula, y la marca se va si ya cuadra. Corregir una casilla azul la cierra sola.':(rep_firmada?'La hoja está firmada: sólo se consulta.':'Corregir y cerrar marcas es de quien tiene permiso de corregir (perfil Operador); aquí sólo se consulta.'))+'</div>';
   globo.classList.add('visible');
   const r=td.getBoundingClientRect(), w=globo.offsetWidth;
   let left=window.scrollX+r.left; if(left+w>window.scrollX+window.innerWidth-8) left=Math.max(8,window.scrollX+window.innerWidth-w-8);
   globo.style.left=left+'px'; globo.style.top=(window.scrollY+r.bottom+6)+'px';
 }
 function esconde(){ tGlobo=setTimeout(()=>globo.classList.remove('visible'),180); }
-document.querySelectorAll('td.duda').forEach(td=>{
+document.querySelectorAll('td.duda, div.nota-bloque.duda').forEach(td=>{
   td.addEventListener('mouseenter',()=>{ clearTimeout(tGlobo); pintaGlobo(td); });
   td.addEventListener('mouseleave',esconde);
   td.addEventListener('focusin',()=>{ clearTimeout(tGlobo); pintaGlobo(td); });
-  td.addEventListener('focusout',esconde);
+  td.addEventListener('focusout',e=>{ if(!globo.contains(e.relatedTarget)) esconde(); });
 });
 globo.addEventListener('mouseenter',()=>clearTimeout(tGlobo));
-globo.addEventListener('mouseleave',()=>globo.classList.remove('visible'));
+globo.addEventListener('mouseleave',()=>{ if(!globo.contains(document.activeElement)) globo.classList.remove('visible'); });
+globo.addEventListener('focusin',()=>clearTimeout(tGlobo));
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') globo.classList.remove('visible'); });
 
 // ---- siguiente duda, Enter salta de celda, atajos
 function siguienteDuda(){
