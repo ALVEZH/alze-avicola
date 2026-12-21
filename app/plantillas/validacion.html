@@ -22,9 +22,9 @@
 <div class="rejilla">
 <div class="dato"><div class="t">Casetas</div><div class="n">{{ resumen.casetas }}</div></div>
 <div class="dato"><div class="t">Piezas</div><div class="n">{{ '{:,}'.format(resumen.piezas) }}</div></div>
-<div class="dato {% if dudas.abiertas %}wa{% else %}ok{% endif %}">
-  <div class="t">Dudas abiertas</div>
-  <div class="n">{{ dudas.abiertas }}</div></div>
+<div class="dato {% if dudas.faltan %}wa{% else %}ok{% endif %}">
+  <div class="t">Falta para firmar</div>
+  <div class="n">{% if dudas.faltan %}<span class="globito" style="font-size:19px" title="Puntos por resolver antes de poder firmar"><svg aria-hidden="true" style="width:16px;height:16px"><use href="#i-candado"/></svg>{{ dudas.faltan }}</span>{% else %}0{% endif %}</div></div>
 <div class="dato"><div class="t">Correcciones</div><div class="n">{{ correcciones|length }}</div></div>
 </div>
 
@@ -37,20 +37,19 @@
     <button type="button" class="sec mini" disabled>Ver la foto</button>
     <span class="ayuda" style="margin:0">No hay foto guardada de esta hoja: la captura viene de <code>{{ rep.archivo_origen }}</code>.</span>
   {% endif %}
-  {% if dudas.abiertas %}<button type="button" class="sec mini" onclick="siguienteDuda()">Ir a la siguiente duda <span class="ayuda" style="margin:0;display:inline">Alt+D</span></button>{% endif %}
+  {% if dudas.faltan or dudas.cuenta.rango %}<button type="button" class="sec mini" onclick="siguienteDuda()">Ir a la siguiente duda <span class="ayuda" style="margin:0;display:inline">Alt+D</span></button>{% endif %}
   {% if editable %}<button class="mini" form="frmceldas">Guardar y recalcular <span style="font-weight:400;opacity:.8">Ctrl+Enter</span></button>{% endif %}
   <div class="conteo">
-    {% if dudas.conteo.error %}<span><b class="er">{{ dudas.conteo.error }}</b> error(es)</span>{% endif %}
-    {% if dudas.conteo.ilegible %}<span><b class="er">{{ dudas.conteo.ilegible }}</b> ilegible(s)</span>{% endif %}
-    {% if dudas.conteo.warn %}<span><b class="wa">{{ dudas.conteo.warn }}</b> aviso(s)</span>{% endif %}
-    {% if dudas.conteo.no_verificable %}<span><b>{{ dudas.conteo.no_verificable }}</b> sin poder comprobar</span>{% endif %}
-    {% if not dudas.abiertas %}<span class="eti ok">sin dudas abiertas</span>{% endif %}
+    {% if dudas.faltan %}<span class="globito" title="Puntos por resolver antes de poder firmar"><svg aria-hidden="true"><use href="#i-candado"/></svg>{{ dudas.faltan }} para firmar</span>{% endif %}
+    {% for k in ('lectura','papel','rango') %}{% if dudas.cuenta[k] %}<span class="marca-n m-{{ k }}"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span>{{ dudas.cuenta[k] }} {{ marcas_cat[k].nombre|lower }}</span>{% endif %}{% endfor %}
+    {% if dudas.cuenta.gris %}<span>{{ dudas.cuenta.gris }} sin poder comprobar</span>{% endif %}
+    {% if not dudas.faltan %}<span class="eti ok">nada detiene la firma</span>{% endif %}
   </div>
 </div>
 
-{% for d in dudas.general %}
-<div class="nota-bloque {% if d.nivel=='error' %}er{% endif %}"><b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
-  {% if d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
+{% for d in dudas.general %}{% set o = dudas.origen['general|' ~ loop.index0] %}
+<div class="nota-bloque {{ dudas.clase['general|' ~ loop.index0] }}">{% if o != 'gris' %}<span class="fig m-{{ o }}" aria-hidden="true">{{ marcas_cat[o].simbolo }}</span> <b>{{ marcas_cat[o].nombre }}</b> &middot; {% endif %}<b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
+  {% if d.dif %}&middot; la cuenta da <code>{{ d.dif.esperado }}</code>, el papel dice <code>{{ d.dif.hallado }}</code>: <b>{{ d.dif.texto }}</b>{% elif d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
   {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
 {% endfor %}
 
@@ -58,25 +57,29 @@
 <form method="post" action="/validacion/{{ rep.reporte_id }}/celdas" id="frmceldas">
 {% if paso %}<input type="hidden" name="dia" value="{{ paso.dia }}">{% endif %}
 {% endif %}
-<p class="ayuda">Una celda vacía en el papel cuenta como <b>0</b>. <span class="eti er">ilegible</span>
-es una celda con algo escrito que la lectura no pudo leer: escribe lo que dice la foto y guarda.
-Un punto <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--cr)"></span> rojo es un error o una celda ilegible;
-<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--wa)"></span> ámbar, un aviso;
-<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint)"></span> gris, algo que no se pudo comprobar.</p>
+<div class="leyenda-marcas" style="margin:0 0 6px">
+  {% for k in ('lectura','papel','rango') %}<span class="item" title="{{ marcas_cat[k].descripcion }}"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span><b>{{ marcas_cat[k].nombre }}</b>{% if not marcas_cat[k].detiene_firma %} <span style="font-size:12px">(no detiene la firma)</span>{% endif %}</span>{% endfor %}
+  <span class="item"><span class="fig" style="background:var(--faint);width:9px;height:9px;border-radius:50%" aria-hidden="true"></span>No se pudo comprobar</span>
+</div>
+<p class="ayuda">Una celda vacía en el papel cuenta como <b>0</b>. Cada casilla marcada dice, al pasar el mouse o al
+pararte en ella, qué se midió, contra qué y qué hacer. Si una casilla tiene varias marcas, manda la primera en este
+orden: {% for k in ('lectura','papel','rango') %}{{ marcas_cat[k].nombre|lower }}{{ ', ' if not loop.last }}{% endfor %}.
+{% if dudas.del_catalogo %}<br><b>{{ dudas.del_catalogo }}</b> marca(s) de «fecha de nacimiento» no son de esta hoja sino del
+catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a>, no aquí.{% endif %}</p>
 {% for clave, b in bloques.items() %}
   <div class="grupo">{{ b.titulo }}</div>
-  {% for d in dudas.bloque.get(clave, []) %}
-  <div class="nota-bloque {% if d.nivel=='error' %}er{% endif %}"><b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
-    {% if d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
+  {% for d in dudas.bloque.get(clave, []) %}{% set o = 'gris' if d.nivel == 'no_verificable' else d.origen %}
+  <div class="nota-bloque m-{{ o }}">{% if o != 'gris' %}<span class="fig m-{{ o }}" aria-hidden="true">{{ marcas_cat[o].simbolo }}</span> <b>{{ marcas_cat[o].nombre }}</b> &middot; {% endif %}<b>{{ d.entidad }}</b> &mdash; {{ d.mensaje }} <span class="ayuda" style="display:inline">({{ d.regla }})</span>
+    {% if d.dif %}&middot; la cuenta da <code>{{ d.dif.esperado }}</code>, el papel dice <code>{{ d.dif.hallado }}</code>: <b>{{ d.dif.texto }}</b>{% elif d.esperado is not none %}&middot; esperado <code>{{ d.esperado }}</code>, hallado <code>{{ d.hallado }}</code>{% endif %}
     {% if d.que_hacer %}<div><b>Qué hacer:</b> {{ d.que_hacer }}</div>{% endif %}</div>
   {% endfor %}
   <div class="tabla"><table><thead><tr><th>{{ 'Envase' if b.etiqueta == 'etiqueta_envase' else 'Caseta' }}</th>
     {% for c in b.cols %}<th>{{ c[1] }}</th>{% endfor %}</tr></thead><tbody>
   {% for f in b.filas %}{% set kf = clave ~ '|' ~ f.fila %}{% set df = dudas.fila.get(kf) %}
   <tr{% if df %} class="duda-fila {{ dudas.clase[kf] }}"{% endif %}>
-    <td{% if df %} class="duda {{ dudas.clase[kf] }}" tabindex="0" data-dudas='{{ df|tojson }}'{% endif %}><b>{{ f.etiqueta or '—' }}</b></td>
+    <td{% if df %} class="duda {{ dudas.clase[kf] }}" tabindex="0" data-dudas='{{ df|tojson }}' data-fig="{{ marcas_cat[dudas.origen[kf]].simbolo if dudas.origen[kf] != 'gris' else '' }}"{% endif %}><b>{{ f.etiqueta or '—' }}</b></td>
     {% for c in b.cols %}{% set k = kf ~ '|' ~ c[0] %}{% set dc = dudas.celda.get(k) %}
-    <td{% if dc %} class="duda {{ dudas.clase[k] }}" data-dudas='{{ dc|tojson }}'{% if not editable %} tabindex="0"{% endif %}{% endif %}>{% if editable %}
+    <td{% if dc %} class="duda {{ dudas.clase[k] }}" data-dudas='{{ dc|tojson }}' data-fig="{{ marcas_cat[dudas.origen[k]].simbolo if dudas.origen[k] != 'gris' else '' }}"{% if not editable %} tabindex="0"{% endif %}{% endif %}>{% if editable %}
       {% set cero = clave == 'produccion' and c[0] != 'pct_prod' %}
       <input name="c|{{ clave }}|{{ f.fila }}|{{ c[0] }}" value="{{ f[c[0]] if f[c[0]] is not none else '' }}"
         class="celda {% if f[c[0]] == '?' %}nulo{% endif %}" form="frmceldas"
@@ -229,14 +232,19 @@ const globo=document.getElementById('globo');
 const EDITABLE={{ 'true' if editable else 'false' }};
 let tGlobo=null;
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function etiqueta(n){ return n==='error'?'<span class="eti er">error</span>':n==='ilegible'?'<span class="eti er">ilegible</span>'
-  :n==='warn'?'<span class="eti wa">aviso</span>':'<span class="eti gr">sin comprobar</span>'; }
+const MARCAS={{ marcas_js|tojson }};
+function cabeza(d){
+  if(d.nivel==='no_verificable') return '<div class="cab-marca"><span class="eti gr">no se pudo comprobar</span></div>';
+  const m=MARCAS[d.origen]||{nombre:d.origen,simbolo:''};
+  return '<div class="cab-marca" style="color:var(--m-'+esc(d.origen)+'-texto)"><span class="fig m-'+esc(d.origen)+'" aria-hidden="true">'+esc(m.simbolo)+'</span>'+esc(m.nombre)+'</div>';
+}
 function pintaGlobo(td){
   let lista=[]; try{ lista=JSON.parse(td.dataset.dudas||'[]'); }catch(e){}
   if(!lista.length) return;
   globo.innerHTML=lista.map(d=>{
-    let h='<div class="d">'+etiqueta(d.nivel)+' '+esc(d.mensaje)+(d.regla&&d.regla!=='?'?' <span class="ev" style="display:inline">('+esc(d.regla)+')</span>':'');
-    if(d.esperado!=null) h+='<div class="ev">esperado <code>'+esc(d.esperado)+'</code> &middot; hallado <code>'+esc(d.hallado)+'</code></div>';
+    let h='<div class="d">'+cabeza(d)+esc(d.mensaje)+(d.regla&&d.regla!=='?'?' <span class="ev" style="display:inline">('+esc(d.regla)+')</span>':'');
+    if(d.dif) h+='<div class="dif">La cuenta da <code>'+esc(d.dif.esperado)+'</code>; el papel dice <code>'+esc(d.dif.hallado)+'</code>: <b>'+esc(d.dif.texto)+'</b></div>';
+    else if(d.esperado!=null) h+='<div class="ev">'+(d.origen==='lectura'?'lectura 1 <code>'+esc(d.esperado)+'</code> &middot; lectura 2 <code>'+esc(d.hallado)+'</code>':'esperado <code>'+esc(d.esperado)+'</code> &middot; hallado <code>'+esc(d.hallado)+'</code>')+'</div>';
     if(d.que_hacer) h+='<div class="q"><b>Qué hacer:</b> '+esc(d.que_hacer)+'</div>';
     return h+'</div>';
   }).join('')+'<div class="pie">'+(EDITABLE?'Corrige y guarda: se recalcula, y la marca se va si ya cuadra.':'Corregir es de quien tiene permiso de corregir (perfil Operador); aquí sólo se consulta.')+'</div>';

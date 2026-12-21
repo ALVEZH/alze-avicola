@@ -282,8 +282,34 @@ def ctx(request, u, **extra):
          "submenu": activo["entradas"] if activo and len(activo["entradas"]) > 1 else [],
          "menu_respaldo": respaldo,
          "empresa": config("empresa.nombre", "ALZE")}
+    d["marcas_cat"], d["marcas_respaldo"] = _catalogo_marcas()
+    d["marcas_js"] = {k: {"nombre": m.get("nombre"), "simbolo": m.get("simbolo")} for k, m in d["marcas_cat"].items()}
+    if u and "reportes.ver" in u["permisos"]:
+        _globito_menu(menu, u)
     d.update(extra)
     return d
+
+
+def _globito_menu(menu, u):
+    """
+    El globito rojo del menú (plan de alertas, fase 1): cuántas hojas de esta semana siguen sin firmar, en la entrada
+    de Dudas y en su grupo. Es aviso, no control: si la cuenta falla, el menú se dibuja sin globito.
+    """
+    try:
+        r = _rango(None, None, None)
+        n = uno("""SELECT count(*) n FROM alze.reporte WHERE fecha BETWEEN %s AND %s AND estado <> 'validado'
+                   AND (%s::text IS NULL OR unidad_id = %s::text)""",
+                (r["desde"], r["hasta"], ambito(u), ambito(u)))["n"]
+    except Exception:
+        return
+    if not n:
+        return
+    texto = f"{n} hoja(s) de esta semana sin firmar"
+    for g in menu:
+        for e in g["entradas"]:
+            if e["url"] == "/validacion":
+                e["globo"], e["globo_txt"] = n, texto
+                g["globo"], g["globo_txt"] = n, texto
 
 
 # ================================================================ RUTAS
@@ -734,7 +760,22 @@ def ver_catalogos(request: Request, u=Depends(requiere("catalogos.ver"))):
         n = uno(f"SELECT count(*) c FROM {c['tabla']}")["c"]
         datos.append({"clave": clave, "nombre": c["titulo"], "tabla": c["tabla"],
                       "desc": c["desc"][:110], "filas": n})
-    return plantillas.TemplateResponse(request, "catalogos.html", ctx(request, u, catalogos=datos))
+    # Plan de alertas, fase 1: «la fecha de nacimiento cambia entre hojas» (V8b) no es de la hoja sino de la parvada.
+    # Salía en 372 hojas (1,657 marcas al 21-dic) y le pedía a quien coteja arreglar algo que no está en el papel.
+    # Aquí se ve UNA vez por sección y caseta, que es donde se arregla (censo de parvadas).
+    try:
+        nacimiento = todos("""
+            SELECT un.nombre unidad, v.fila_etiqueta caseta, count(DISTINCT v.reporte_id) hojas,
+                   min(r.fecha) desde, max(r.fecha) hasta
+            FROM alze.validacion v JOIN alze.reporte r ON r.reporte_id = v.reporte_id
+            JOIN alze.dim_unidad un ON un.unidad_id = r.unidad_id
+            WHERE v.regla = 'V8b' AND NOT v.resuelta AND v.nivel <> 'ok'
+              AND (%s::text IS NULL OR r.unidad_id = %s::text)
+            GROUP BY un.nombre, v.fila_etiqueta ORDER BY un.nombre, v.fila_etiqueta""", (ambito(u), ambito(u)))
+    except Exception:
+        nacimiento = None
+    return plantillas.TemplateResponse(request, "catalogos.html", ctx(request, u, catalogos=datos,
+                                                                      nacimiento=nacimiento))
 
 
 @app.get("/manual", response_class=HTMLResponse)
@@ -884,9 +925,29 @@ CATALOGOS = {
             ("nombre", "Nombre", "texto", None, True),
             ("bloque", "Bloque", "texto", None, False),
             ("nivel", "Nivel", "opcion", "error|warn", True),
+            ("origen", "Origen (da el color)", "fk", "app.color_marca:clave:nombre", True),
             ("activa", "Activa", "booleano", None, True),
             ("que_hacer", "Qué hacer (lo ve quien coteja)", "texto", None, True),
             ("descripcion", "Descripción", "texto", None, True),
+        ]},
+    "colores": {
+        "tabla": "app.color_marca", "pk": ["clave"], "titulo": "Colores de las marcas",
+        "desc": "El color, la figura y el texto de cada marca del cotejo: lectura dudosa, no cuadra, fuera de rango, "
+                "lo que no deja firmar. Cada regla dice su origen en Validaciones. Si se cambia un color, hay que "
+                "volver a comprobar que se distinga con daltonismo (manual, sección Colores).",
+        "orden": "orden, clave", "permiso_ver": "validaciones.ver", "permiso_editar": "validaciones.editar",
+        "cols": [
+            ("clave", "Clave", "texto", None, False),
+            ("nombre", "Nombre en pantalla", "texto", None, True),
+            ("color", "Color (#rrggbb)", "texto", None, True),
+            ("fondo", "Fondo de la casilla", "texto", None, True),
+            ("texto_color", "Color del texto", "texto", None, True),
+            ("simbolo", "Símbolo", "texto", None, True),
+            ("forma", "Figura", "opcion", "circulo|triangulo|cuadro|candado|serie", True),
+            ("orden", "Orden (el menor manda)", "entero", None, True),
+            ("detiene_firma", "Detiene la firma", "booleano", None, True),
+            ("en_casilla", "Se pinta en la casilla", "booleano", None, True),
+            ("descripcion", "Qué quiere decir", "texto", None, True),
         ]},
 }
 
@@ -1223,6 +1284,7 @@ async def hacer_importar(clave: str, request: Request, u=Depends(sesion_requerid
 import sys as _sys
 
 _sys.path.insert(0, RAIZ)
+import marcas  # noqa: E402  colores por origen y lo que falta para firmar (plan de alertas, fase 1)
 
 BLOQUES = {
     "produccion": {
@@ -1261,6 +1323,38 @@ def _reprocesar(reporte_id):
     return interprete.reprocesar(reporte_id)
 
 
+def _marcas_de_hojas(filas):
+    """
+    Pone en cada hoja de la bandeja lo que falta para firmar y cuántos puntos hay de cada color, con el MISMO _dudas
+    de la grilla: una consulta por tabla para todas las hojas, no una por hoja. Así el globito de la bandeja y el de la
+    hoja no pueden decir cosas distintas.
+    """
+    ids = [f["reporte_id"] for f in filas]
+    cat, _ = _catalogo_marcas()
+    vacio = {"cuenta": {k: 0 for k in (*marcas.EN_CASILLA, marcas.GRIS)}, "faltan": 0}
+    if not ids:
+        return
+    crudos = {}
+    for clave, b in BLOQUES.items():
+        cols = [c[0] for c in b["cols"]]
+        for r in todos(f"SELECT reporte_id, fila, {b['etiqueta']} etiqueta, {','.join(cols)} "
+                       f"FROM {b['tabla']} WHERE reporte_id = ANY(%s) ORDER BY reporte_id, fila", (ids,)):
+            crudos.setdefault(r["reporte_id"], {}).setdefault(clave, []).append(r)
+    vals = {}
+    for v in todos("""SELECT * FROM alze.validacion WHERE reporte_id = ANY(%s) AND NOT resuelta AND nivel <> 'ok'""",
+                   (ids,)):
+        vals.setdefault(v["reporte_id"], []).append(v)
+    origenes = _origenes()
+    for f in filas:
+        bloques = {clave: {**b, "clave": clave, "filas": crudos.get(f["reporte_id"], {}).get(clave, [])}
+                   for clave, b in BLOQUES.items()}
+        try:
+            d = _dudas(bloques, vals.get(f["reporte_id"], []), {}, "", cat=cat, origenes=origenes)
+            f["cuenta"], f["faltan"] = d["cuenta"], d["faltan"]
+        except Exception:
+            f["cuenta"], f["faltan"] = dict(vacio["cuenta"]), 0
+
+
 @app.get("/validacion", response_class=HTMLResponse)
 def cola_validacion(request: Request, semana: str = None, desde: str = None, hasta: str = None,
                     todo: str = "", u=Depends(requiere("reportes.ver"))):
@@ -1288,8 +1382,9 @@ def cola_validacion(request: Request, semana: str = None, desde: str = None, has
                  r.n_casetas_leidas, r.cotejado_en, r.cotejado_por
         ORDER BY r.fecha, (r.estado='validado'), errores DESC, r.unidad_id
     """, (r["desde"], r["hasta"], ambito(u), ambito(u)))
+    _marcas_de_hojas(filas)
     for f in filas:
-        f["pendiente"] = bool(f["estado"] != "validado" or f["errores"] or f["avisos"])
+        f["pendiente"] = bool(f["estado"] != "validado" or f["faltan"])
     por_dia = {x["fecha"]: x for x in todos(
         "SELECT * FROM alze.v_dia WHERE fecha BETWEEN %s AND %s", (r["desde"], r["hasta"]))}
     dias = []
@@ -1299,12 +1394,14 @@ def cola_validacion(request: Request, semana: str = None, desde: str = None, has
         d = por_dia.get(f) or {}
         if not del_dia and not d.get("sin_leer"):
             continue
+        # primero las que no cuadran (ámbar): son las que piden a alguien que mire el papel
+        del_dia.sort(key=lambda x: (x["estado"] == "validado", -x["cuenta"]["papel"], -x["faltan"], x["unidad_id"]))
         dias.append({
             "fecha": f, "nombre": DIAS_ES[f.weekday()], "total": len(del_dia),
             "hojas": [x for x in del_dia if ver_todo or x["pendiente"]],
             "pendientes": sum(1 for x in del_dia if x["pendiente"]),
             "sin_cotejar": sum(1 for x in del_dia if not x["cotejado_en"]),
-            "dudas": sum((x["errores"] or 0) + (x["avisos"] or 0) for x in del_dia),
+            "dudas": sum(x["faltan"] for x in del_dia),
             "cerrado": bool(d.get("cerrado")), "sin_leer": d.get("sin_leer", 0) or 0,
             "hoy": f == r["hoy"], "futuro": f > r["hoy"]})
     otras = uno("""
@@ -1317,7 +1414,7 @@ def cola_validacion(request: Request, semana: str = None, desde: str = None, has
         (r["desde"], r["hasta"], ambito(u), ambito(u)))
     tot = {"hojas": len(filas), "pendientes": sum(1 for x in filas if x["pendiente"]),
            "sin_cotejar": sum(1 for x in filas if not x["cotejado_en"]),
-           "dudas": sum((x["errores"] or 0) + (x["avisos"] or 0) for x in filas),
+           "dudas": sum(x["faltan"] for x in filas),
            "firmadas": sum(1 for x in filas if x["estado"] == "validado")}
     return plantillas.TemplateResponse(request, "cola.html", ctx(
         request, u, rango=r, dias=dias, tot=tot, ver_todo=ver_todo, otras=otras,
@@ -1334,31 +1431,52 @@ def _etiqueta_normal(texto):
         return str(texto or "").strip().upper()
 
 
-def _clase_duda(lista):
-    niveles = {d["nivel"] for d in lista}
-    if niveles & {"error", "ilegible"}:
-        return "er"
-    if "warn" in niveles:
-        return "wa"
-    return "gr"
-
-
-def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible):
+def _catalogo_marcas():
     """
-    Cada duda abierta se cuelga de su celda, de su renglón o de su bloque, según lo que la
-    regla pudo señalar (F17). La pantalla ya no lista las validaciones: las pinta donde están.
+    Colores, figuras y textos de las marcas (app.color_marca, editable en Catálogos → Colores de las marcas).
+    Es presentación: si la tabla no responde, se sigue con los de respaldo de marcas.py y la grilla lo avisa.
+    """
+    try:
+        return marcas.catalogo_de(todos("SELECT * FROM app.color_marca")), False
+    except Exception:
+        return marcas.catalogo_de([]), True
+
+
+def _origenes():
+    """regla → origen (lectura | papel | rango | patron | catalogo), leído de app.regla_validacion.origen."""
+    try:
+        return {r["codigo"]: r["origen"] for r in todos(
+            "SELECT codigo, origen FROM app.regla_validacion WHERE origen IS NOT NULL")}
+    except Exception:
+        return {}
+
+
+def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible, cat=None, origenes=None):
+    """
+    Cada duda abierta se cuelga de su celda, de su renglón o de su bloque, según lo que la regla pudo señalar (F17).
       celda  → "bloque|fila|campo"   fila → "bloque|fila"   bloque → "bloque"   general → []
     Las celdas «?» (ilegibles) también son duda, con el texto del parámetro cotejo.ayuda_ilegible.
+
+    Desde el 21-dic-2026 (plan de alertas, fase 1) el color sale del ORIGEN de la regla y no de su nivel: azul la
+    lectura dudosa, ámbar lo que no cuadra en el papel, magenta lo fuera de rango. La primera en ese orden manda
+    (marcas.py). Lo que es del catálogo (V8b, fecha de nacimiento) no se pinta en la hoja: se cuenta aparte y se
+    atiende en Catálogos. «No se pudo comprobar» queda en gris y no cuenta para firmar.
     """
+    cat = cat or marcas.catalogo_de([])
+    origenes = origenes if origenes is not None else {}
     renglon = {}
     for clave, b in bloques.items():
         for f in b["filas"]:
             renglon.setdefault((clave, _etiqueta_normal(f["etiqueta"])), f["fila"])
     etiquetas = {c[0]: c[1] for b in bloques.values() for c in b["cols"]}
-    out = {"celda": {}, "fila": {}, "bloque": {}, "general": [],
-           "conteo": {"error": 0, "warn": 0, "no_verificable": 0, "ilegible": 0}}
+    out = {"celda": {}, "fila": {}, "bloque": {}, "general": [], "del_catalogo": 0}
     for v in validaciones:
         if v["nivel"] == "ok" or v.get("resuelta"):
+            continue
+        origen = marcas.origen_de(v["regla"], origenes)
+        if origen not in marcas.EN_CASILLA:
+            # catálogo (V8b) se atiende en Catálogos; un patrón (fase 4) nunca va en la casilla
+            out["del_catalogo"] += origen == "catalogo"
             continue
         mensaje = v["mensaje"] or ""
         if v.get("campo") and v["campo"] in etiquetas:
@@ -1369,12 +1487,15 @@ def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible):
         # V8 trae días en una celda de semanas, V8b cuenta fechas, y R5 de un renglón trae True/False
         sin_cifras = (no_corrio or v["regla"] in ("R4", "V8", "V8b")
                       or str(v["valor_esperado"]) in ("True", "False") or str(v["valor_hallado"]) in ("True", "False"))
-        d = {"regla": v["regla"], "nivel": v["nivel"], "mensaje": mensaje,
+        d = {"id": v.get("validacion_id"), "regla": v["regla"], "nivel": v["nivel"], "mensaje": mensaje,
+             "origen": origen, "nombre": "No se pudo comprobar" if no_corrio else cat.get(origen, {}).get("nombre"),
              "esperado": None if sin_cifras else v["valor_esperado"],
              "hallado": None if sin_cifras else v["valor_hallado"],
+             # R5 compara dos lecturas, no una cuenta: «faltan/sobran» no tendría sentido ahí
+             "dif": None if (sin_cifras or origen == "lectura") else marcas.diferencia(v["valor_esperado"],
+                                                                                     v["valor_hallado"]),
              # si la regla no pudo correr no hay nada que hacer en esta hoja
              "que_hacer": None if no_corrio else que_hacer.get(v["regla"]), "entidad": v["entidad"]}
-        out["conteo"][v["nivel"]] = out["conteo"].get(v["nivel"], 0) + 1
         bloque = v.get("bloque")
         if bloque not in bloques:
             out["general"].append(d)
@@ -1392,14 +1513,25 @@ def _dudas(bloques, validaciones, que_hacer, ayuda_ilegible):
         for f in b["filas"]:
             for c in b["cols"]:
                 if f[c[0]] == "?":
-                    out["conteo"]["ilegible"] += 1
                     out["celda"].setdefault(f"{clave}|{f['fila']}|{c[0]}", []).insert(
-                        0, {"regla": "?", "nivel": "ilegible", "mensaje": "Celda ilegible",
-                            "esperado": None, "hallado": None, "que_hacer": ayuda_ilegible,
-                            "entidad": None})
-    out["clase"] = {k: _clase_duda(v) for grupo in ("celda", "fila") for k, v in out[grupo].items()}
-    out["clase"].update({k: _clase_duda(v) for k, v in out["bloque"].items()})
-    out["abiertas"] = (out["conteo"]["error"] + out["conteo"]["warn"] + out["conteo"]["ilegible"])
+                        0, {"regla": "?", "nivel": "ilegible", "mensaje": "Celda ilegible", "origen": "lectura",
+                            "nombre": cat["lectura"]["nombre"], "esperado": None, "hallado": None, "dif": None,
+                            "que_hacer": ayuda_ilegible, "entidad": None})
+    clases = {}
+    for grupo in ("celda", "fila", "bloque"):
+        for k, lista in out[grupo].items():
+            lista[:] = marcas.ordenar(lista, cat)
+            clases[k] = marcas.clasificar(lista, cat)
+    # lo general (sin bloque) también cuenta: cada uno es un punto por resolver
+    out["general"] = marcas.ordenar(out["general"], cat)
+    for i, d in enumerate(out["general"]):
+        clases[f"general|{i}"] = marcas.clasificar([d], cat)
+    out["origen"] = clases
+    out["clase"] = {k: "m-" + c for k, c in clases.items()}
+    r = marcas.resumen(clases, cat)
+    out["cuenta"], out["faltan"] = r["cuenta"], r["faltan"]
+    # compatibilidad: «abiertas» es lo que falta resolver para firmar
+    out["abiertas"] = out["faltan"]
     return out
 
 
@@ -1434,9 +1566,10 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
     mi_persona = uno("SELECT persona_id FROM app.usuario WHERE usuario_id=%s", (u["usuario_id"],))
     que_hacer = {r["codigo"]: r["que_hacer"] for r in todos(
         "SELECT codigo, que_hacer FROM app.regla_validacion")}
+    cat, _ = _catalogo_marcas()
     dudas = _dudas(bloques, validaciones, que_hacer,
                    config("cotejo.ayuda_ilegible", "La lectura no pudo leer esta celda: escribe lo "
-                          "que dice la foto."))
+                          "que dice la foto."), cat=cat, origenes=_origenes())
 
     # Contexto del asistente: solo existe si se llego aqui desde un dia.
     paso = None

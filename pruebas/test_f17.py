@@ -127,9 +127,13 @@ def test_el_mapeo_de_dudas_a_celdas():
     assert [x["regla"] for x in d["fila"]["envases|1"]] == ["R5"]
     assert [x["regla"] for x in d["bloque"]["produccion"]] == ["R4"]
     assert d["general"] == []
-    assert d["conteo"] == {"error": 2, "warn": 2, "no_verificable": 0, "ilegible": 1}
-    assert d["abiertas"] == 5
-    assert d["clase"]["produccion|1|blanco_cajas"] == "er" and d["clase"]["envases|1"] == "wa"
+    # Desde el 21-dic-2026 (plan de alertas, fase 1) el color sale del origen, no del nivel, y se cuentan puntos:
+    # el «?» y su V13 son una casilla (azul: la lectura manda), el TOTAL es ámbar, el renglón de envases y el bloque
+    # (R4) son azules. Faltan 4 para firmar. El detalle está en test_colores_por_origen.py.
+    assert d["cuenta"]["lectura"] == 3 and d["cuenta"]["papel"] == 1
+    assert d["faltan"] == 4 and d["abiertas"] == 4
+    assert d["clase"]["produccion|1|blanco_cajas"] == "m-lectura" and d["clase"]["envases|1"] == "m-lectura"
+    assert d["clase"]["produccion|2|total_cajas"] == "m-papel"
 
 
 def test_las_reglas_tienen_que_hacer_y_se_editan_en_catalogos():

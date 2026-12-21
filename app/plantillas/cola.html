@@ -24,7 +24,7 @@ completo se cierra y se firma. Ningún dato es real hasta que se firma.</p>
 <div class="rejilla">
 <div class="dato"><div class="t">Hojas leídas</div><div class="n">{{ tot.hojas }}</div></div>
 <div class="dato {% if tot.sin_cotejar %}wa{% elif tot.hojas %}ok{% endif %}"><div class="t">Sin cotejar</div><div class="n">{{ tot.sin_cotejar }}</div></div>
-<div class="dato {% if tot.dudas %}wa{% elif tot.hojas %}ok{% endif %}"><div class="t">Dudas abiertas</div><div class="n">{{ tot.dudas }}</div></div>
+<div class="dato {% if tot.dudas %}wa{% elif tot.hojas %}ok{% endif %}"><div class="t">Puntos por resolver</div><div class="n">{{ tot.dudas }}</div></div>
 <div class="dato"><div class="t">Firmadas</div><div class="n">{{ tot.firmadas }} <span class="ayuda">de {{ tot.hojas }}</span></div></div>
 </div>
 
@@ -34,6 +34,11 @@ completo se cierra y se firma. Ningún dato es real hasta que se firma.</p>
 {% else %}Se muestra <b>sólo lo que falta</b> ({{ tot.pendientes }} de {{ tot.hojas }}).
   <a href="/validacion?desde={{ rango.desde }}&hasta={{ rango.hasta }}&todo=1">Ver todas las hojas del rango</a>{% endif %}
 </p>
+
+<div class="leyenda-marcas" style="margin:0 0 14px">
+  <span class="item"><span class="globito"><svg aria-hidden="true"><use href="#i-candado"/></svg>n</span> {{ marcas_cat.firma.descripcion }}</span>
+  {% for k in ('lectura','papel','rango') %}<span class="item"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span><b>{{ marcas_cat[k].nombre }}</b>{% if not marcas_cat[k].detiene_firma %} <span class="ayuda" style="display:inline;margin:0">(no detiene la firma)</span>{% endif %}</span>{% endfor %}
+</div>
 
 {% if otras and otras.n %}
 <div class="aviso w"><b>{{ otras.n }} hoja(s) de otras fechas siguen pendientes</b>
@@ -56,12 +61,11 @@ completo se cierra y se firma. Ningún dato es real hasta que se firma.</p>
   </span>
 </h2>
 <div class="tabla"><table><thead><tr><th>Sección</th><th>Hoja</th>
-<th class="n">Errores</th><th class="n">Avisos</th><th class="n">No verificable</th><th>Cotejo</th><th>Estado</th><th></th></tr></thead><tbody>
+<th>Falta para firmar</th><th>Qué hay</th><th>Cotejo</th><th>Estado</th><th></th></tr></thead><tbody>
 {% for f in d.hojas %}<tr>
 <td><b>{{ f.unidad }}</b></td><td><code>{{ f.reporte_id }}</code></td>
-<td class="n">{% if f.errores %}<span class="eti er">{{ f.errores }}</span>{% else %}0{% endif %}</td>
-<td class="n">{% if f.avisos %}<span class="eti wa">{{ f.avisos }}</span>{% else %}0{% endif %}</td>
-<td class="n">{{ f.no_verif or 0 }}</td>
+<td>{% if f.faltan %}<span class="globito" title="{{ f.faltan }} punto(s) por resolver antes de poder firmar"><svg aria-hidden="true"><use href="#i-candado"/></svg>{{ f.faltan }}</span>{% elif f.estado != 'validado' %}<span class="eti ok">nada</span>{% endif %}</td>
+<td style="white-space:nowrap">{% for k in ('papel','lectura','rango') %}{% if f.cuenta[k] %}<span class="marca-n m-{{ k }}" title="{{ marcas_cat[k].nombre }}" style="margin-right:10px"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span>{{ f.cuenta[k] }} <span class="ayuda" style="display:inline;font-weight:400;margin:0">{{ marcas_cat[k].nombre|lower }}</span></span>{% endif %}{% endfor %}</td>
 <td>{% if f.cotejado_en %}<span class="eti ok">cotejada</span> <span class="ayuda">{{ f.cotejado_por }}</span>{% else %}<span class="eti wa">sin cotejar</span>{% endif %}</td>
 <td>{% if f.estado=='validado' %}<span class="eti ok">firmada</span>
 {% elif f.estado=='devuelto' %}<span class="eti er">devuelta</span>
@@ -70,7 +74,7 @@ completo se cierra y se firma. Ningún dato es real hasta que se firma.</p>
   {% if puede_cotejar and not f.cotejado_en %}<a class="boton mini" href="/validacion/{{ f.reporte_id }}?dia={{ d.fecha }}">Cotejar esta hoja</a>
   {% else %}<a class="boton sec mini" href="/validacion/{{ f.reporte_id }}?dia={{ d.fecha }}">Abrir</a>{% endif %}</td>
 </tr>{% endfor %}
-{% if not d.hojas %}<tr><td colspan="8" class="ayuda">{% if d.total %}Las {{ d.total }} hoja(s) de este día ya están cotejadas y firmadas.{% else %}Este día no tiene ninguna hoja leída.{% endif %}</td></tr>{% endif %}
+{% if not d.hojas %}<tr><td colspan="7" class="ayuda">{% if d.total %}Las {{ d.total }} hoja(s) de este día ya están cotejadas y firmadas.{% else %}Este día no tiene ninguna hoja leída.{% endif %}</td></tr>{% endif %}
 </tbody></table></div>
 {% endfor %}
 
