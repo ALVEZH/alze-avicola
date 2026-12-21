@@ -92,6 +92,9 @@ class Motor:
     def anota(self, codigo, nivel, entidad, mensaje, esperado=None, hallado=None,
               bloque=None, fila=None, campo=None):
         """
+        esperado = lo que da la cuenta; hallado = lo que dice el papel. El globito de la hoja dice
+        «La cuenta da {esperado}; el papel dice {hallado}». V2 y V3 los guardaban al revés hasta el
+        21-dic-2026 y el globito decía «la cuenta da 83.58» cuando 83.58 era lo escrito a mano.
         El nivel de la regla manda salvo que el hallazgo sea 'ok'. bloque/fila/campo dicen
         a qué celda de la hoja apunta la duda, para que la pantalla de cotejo la marque ahí
         (F17): fila es la etiqueta del renglón crudo; sin campo, es el renglón; sin fila, el
@@ -159,7 +162,7 @@ class Motor:
             if suma != dec:
                 problemas += 1
                 self.anota("V2", "error", f"columna {t}",
-                           f"La suma de las casetas no reproduce el TOTAL de «{t}»", dec, suma,
+                           f"La suma de las casetas no reproduce el TOTAL de «{t}»", suma, dec,
                            bloque="produccion", fila="TOTAL", campo=f"{t}_cajas")
         # el gran total
         dec_tot = _declarado(tot["total_cajas"], tot["total_restos"], self.por_caja)
@@ -174,11 +177,11 @@ class Motor:
             if suma_tot == dec_tot:
                 self.anota("V2", "ok", "TOTAL piezas",
                            f"La suma de las casetas reproduce el TOTAL del papel: "
-                           f"{dec_tot:,} piezas", dec_tot, suma_tot)
+                           f"{dec_tot:,} piezas", suma_tot, dec_tot)
             else:
                 self.anota("V2", "error", "TOTAL piezas",
                            "El TOTAL del papel no coincide con la suma de casetas",
-                           dec_tot, suma_tot, bloque="produccion", fila="TOTAL", campo="total_cajas")
+                           suma_tot, dec_tot, bloque="produccion", fila="TOTAL", campo="total_cajas")
         if not problemas:
             self.anota("V2", "ok", "columnas", "Todas las columnas legibles cuadran con su TOTAL")
 
@@ -198,7 +201,7 @@ class Motor:
                 malos += 1
                 self.anota("V3", "warn", f"caseta {f['e']}",
                            f"El % escrito a mano no reproduce las piezas leídas "
-                           f"(tolerancia {tol})", f["d"], f["c"],
+                           f"(tolerancia {tol})", f["c"], f["d"],
                            bloque="produccion", fila=f["e"], campo="pct_prod")
         if revisados and not malos:
             self.anota("V3", "ok", "todas",
@@ -505,6 +508,13 @@ def validar(reportes=None):
                 "SELECT reporte_id FROM alze.reporte ORDER BY fecha, unidad_id").fetchall()]
         salida = []
         for rep in reportes:
+            est = cx.execute("SELECT estado FROM alze.reporte WHERE reporte_id=%s", (rep,)).fetchone()
+            if est and est["estado"] == "validado":
+                # Lo firmado no cambia solo (W44, plan de alertas fase 2): ni sus cifras ni sus marcas. Si hay que
+                # cambiarlo se reabre, y al reabrir se vuelve a validar.
+                salida.append({"reporte_id": rep, "ok": 0, "warn": 0, "error": 0, "no_verificable": 0,
+                               "total": 0, "omitido": "firmada"})
+                continue
             m = Motor(cx)
             for codigo, metodo in ORDEN:
                 if codigo not in m.reglas:
@@ -521,13 +531,23 @@ def validar(reportes=None):
                           WHERE reporte_id=%s AND NOT resuelta
                             AND regla NOT IN ('V12','R5')""", (rep,))
             for r in m.resultados:
+                # Una marca que alguien ya cerró con su causa no se vuelve a abrir si el hallazgo es EL MISMO
+                # (misma regla, mismo lugar, mismas cifras). Si las cifras cambiaron, sí: es otro hallazgo. Antes
+                # cada recálculo la volvía a abrir y la causa elegida se perdía de vista (plan de alertas, fase 2).
                 cx.execute("""INSERT INTO alze.validacion
                     (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado,
                      bloque,fila_etiqueta,campo)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                    WHERE NOT EXISTS (SELECT 1 FROM alze.validacion v
+                        WHERE v.reporte_id=%s AND v.resuelta AND v.regla=%s
+                          AND v.bloque IS NOT DISTINCT FROM %s AND v.fila_etiqueta IS NOT DISTINCT FROM %s
+                          AND v.campo IS NOT DISTINCT FROM %s
+                          AND v.valor_esperado IS NOT DISTINCT FROM %s AND v.valor_hallado IS NOT DISTINCT FROM %s)""",
                     (rep, r["regla"], r["nivel"], r["entidad"], r["mensaje"],
                      r["valor_esperado"], r["valor_hallado"],
-                     r["bloque"], r["fila_etiqueta"], r["campo"]))
+                     r["bloque"], r["fila_etiqueta"], r["campo"],
+                     rep, r["regla"], r["bloque"], r["fila_etiqueta"], r["campo"],
+                     r["valor_esperado"], r["valor_hallado"]))
             conteo = {n: sum(1 for x in m.resultados if x["nivel"] == n)
                       for n in ("ok", "warn", "error", "no_verificable")}
             salida.append({"reporte_id": rep, **conteo, "total": len(m.resultados)})

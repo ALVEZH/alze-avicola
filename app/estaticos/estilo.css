@@ -210,3 +210,12 @@ padding:2px 7px;border-radius:3px;white-space:nowrap}
 .cierre .pestanas{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 16px}
 .cierre .pestanas a{padding:7px 12px;border-radius:5px;text-decoration:none;color:var(--soft);font-size:14px;border:1px solid var(--rule)}
 .cierre .pestanas a.on{background:var(--ac2);color:var(--ac);font-weight:600;border-color:transparent}
+/* Fase 2 del plan de alertas (21-dic-2026): cerrar una marca con su causa desde el globo.
+   Botones a lo ancho y de 34 px de alto: se eligen con el mouse sobre una tabla densa, sin apuntarle a algo chico. */
+#globo .cerrar{margin-top:10px;padding-top:8px;border-top:1px solid var(--rule2)}
+#globo .cerrar .t{font-size:12.5px;font-weight:600;margin-bottom:6px}
+#globo .cerrar button.causa{display:block;width:100%;text-align:left;margin:0 0 5px;min-height:34px;white-space:normal}
+#globo .cerrar input.nota{width:100%;box-sizing:border-box;margin-top:2px}
+#globo .cerrar .err{color:var(--cr);font-size:12px;margin-top:4px;font-weight:600}
+div.nota-bloque.duda{cursor:help}
+div.nota-bloque.duda:focus{outline:2px solid var(--ac);outline-offset:1px}

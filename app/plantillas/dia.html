@@ -30,14 +30,16 @@ en las que las dos lecturas no coincidieron.</p>
 
 <h2>Reportes del día</h2>
 <div class="tabla"><table><thead><tr><th>Unidad</th><th>Reporte</th><th class="n">Casetas</th>
-<th class="n">Errores</th><th class="n">Dudas</th><th>Cotejo</th><th>Firma</th><th></th>
+<th>Falta para firmar</th><th>Cotejo</th><th>Firma</th><th></th>
 </tr></thead><tbody>
 {% for r in reportes %}<tr>
 <td><code>{{ r.unidad_id }}</code> <span class="ayuda">{{ r.unidad }}</span></td>
 <td><code>{{ r.reporte_id }}</code></td>
 <td class="n">{{ r.n_casetas_leidas or '—' }}</td>
-<td class="n">{% if r.errores %}<span class="eti er">{{ r.errores }}</span>{% else %}0{% endif %}</td>
-<td class="n">{% if r.dudas %}<span class="eti wa">{{ r.dudas }}</span>{% else %}0{% endif %}</td>
+<td>{% if r.faltan %}<span class="globito chico" title="Puntos por resolver"><svg aria-hidden="true"><use href="#i-candado"/></svg>{{ r.faltan }}</span>
+  {% for k in ('lectura','papel') %}{% if r.cuenta[k] %}<span class="marca-n m-{{ k }}"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span>{{ r.cuenta[k] }}</span>{% endif %}{% endfor %}
+  {% if r.estado == 'validado' %}<span class="ayuda">firmada así</span>{% endif %}
+  {% else %}<span class="ayuda">nada</span>{% endif %}</td>
 <td>{% if r.cotejado_en %}<span class="eti ok">cotejado</span>
     <span class="ayuda">{{ r.cotejado_por }}</span>
     {% else %}<span class="eti wa">pendiente</span>{% endif %}</td>
@@ -51,7 +53,7 @@ en las que las dos lecturas no coincidieron.</p>
   <form method="post" action="/dia/{{ dia }}/reabrir/{{ r.reporte_id }}" style="display:inline">
     <button class="sec mini">Reabrir</button></form>{% endif %}
 </td></tr>{% endfor %}
-{% if not reportes %}<tr><td colspan="8" class="ayuda">Ninguna foto de este día se ha interpretado
+{% if not reportes %}<tr><td colspan="7" class="ayuda">Ninguna foto de este día se ha interpretado
 todavía.</td></tr>{% endif %}
 </tbody></table></div>
 
@@ -78,6 +80,12 @@ todavía.</td></tr>{% endif %}
 {% if resumen.cotejados < resumen.reportes and exigir_cotejo %}
 <div class="aviso w">Faltan <b>{{ resumen.reportes - resumen.cotejados }}</b> reporte(s) por cotejar.
 Primero se compara cada foto contra su interpretación; el día se firma completo, no a medias.</div>
+{% elif con_marcas %}
+<div class="aviso w"><b>Todavía no se puede firmar el día:</b> {{ con_marcas|length }} hoja(s) tienen puntos sin
+resolver —
+{% for r in con_marcas %}<a href="/validacion/{{ r.reporte_id }}?dia={{ dia }}">{{ r.unidad_id }} ({{ r.faltan }})</a>{{ ', ' if not loop.last }}{% endfor %}.
+Ábrelas y cierra cada marca con su causa, o corrígela con lo que dice la foto.</div>
+<button disabled>Cerrar el día y firmar</button>
 {% else %}
 <p class="ayuda">Al cerrar, los <b>{{ resumen.reportes }}</b> reporte(s) del día quedan firmados y sus
 datos dejan de ser provisionales. Queda doble rastro: tu usuario, que es quien lo captura, y la persona
