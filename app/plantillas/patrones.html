@@ -1,0 +1,123 @@
+{% extends "base.html" %}{% block titulo %}Patrones a revisar{% endblock %}{% block cuerpo %}
+{# Plan de alertas, fase 4. Privado de Dirección (patrones.ver). Casi negro y con la línea de la serie: nunca rojo,
+   porque un patrón no es una urgencia ni una culpa, es una pregunta. #}
+<h1>Patrones a revisar</h1>
+<p class="sub">Lo que aquí aparece <b>cuadra en cada hoja</b>, pero se sale de lo normal de esa sección o se repite.
+No dice que haya un error ni quién lo cometió: es una pregunta. Antes de hablar con nadie, se confirma por un camino
+independiente; cada patrón dice cuál. Esta pantalla sólo la ve Dirección: quien coteja no ve los patrones ni sus
+umbrales.</p>
+
+<div class="rejilla">
+<div class="dato patron"><div class="t">Esperan revisión</div><div class="n">{{ por_seccion.values()|map('length')|sum }}</div></div>
+<div class="dato"><div class="t">En sombra (todas las secciones)</div><div class="n">{{ sombra.values()|sum }}</div></div>
+<div class="dato"><div class="t">Encendidos</div><div class="n">{{ enc|length }}</div></div>
+<div class="dato"><div class="t">Con constancia</div><div class="n">{{ revisados|length }}</div></div>
+</div>
+
+<div class="tarjeta">
+{% if ult %}
+<p style="margin:0">Última medición: <b>{{ ult.medido_en|hora_mx('%d/%m/%Y %H:%M') }}</b>{% if ult.por %}, por {{ ult.por }}{% endif %},
+del {{ ult.desde.strftime('%d/%m/%Y') }} al {{ ult.hasta.strftime('%d/%m/%Y') }} ({{ dias }} días).</p>
+{% else %}
+<p style="margin:0"><b>Todavía no se ha medido.</b> {% if puede_configurar %}Mide abajo para ver cuántos avisos daría cada regla.{% else %}Lo mide quien configura los patrones.{% endif %}</p>
+{% endif %}
+{% if puede_configurar %}
+<form method="post" action="/patrones/medir" style="margin-top:10px"><button class="boton">Medir ahora</button>
+<span class="ayuda">Corre todas las reglas sobre los días de la ventana. No avisa a nadie ni toca ninguna hoja.</span></form>
+{% endif %}
+</div>
+
+<h2>Esperan revisión</h2>
+{% if not enc %}
+<div class="aviso b"><b>Ningún patrón está encendido todavía.</b> Todos están midiendo en sombra: abajo se ve cuántos
+avisos daría cada regla en cada sección. Se enciende por sección, cuando la cantidad de avisos sea la que se puede
+atender.</div>
+{% elif not por_seccion %}
+<p class="ayuda">Nada espera revisión en las secciones encendidas.</p>
+{% endif %}
+{% for (unidad_id, unidad), hs in por_seccion|dictsort %}
+<h3 style="margin:18px 0 8px">{{ unidad or unidad_id }} <span class="ayuda">({{ hs|length }})</span></h3>
+{% for h in hs %}
+<div class="tarjeta patron" id="p{{ h.hallazgo_id }}">
+  <div class="cabeza-patron">
+    <svg class="icono-serie" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    <b>{{ h.regla.nombre }}</b>
+    <span class="ayuda">{% if h.desde %}{{ h.desde.strftime('%d/%m') }}{% if h.hasta and h.hasta != h.desde %} – {{ h.hasta.strftime('%d/%m') }}{% endif %}{% endif %}
+      {% if h.magnitud is not none %} · {{ '{:,.0f}'.format(h.magnitud) }} {{ h.regla.medida }}{% endif %}</span>
+  </div>
+  <div class="cuerpo-patron">
+    <p style="margin:6px 0">{{ h.texto }}</p>
+    {% if h.chispa %}
+    <div class="serie-patron"><svg class="chispa" width="{{ h.chispa.ancho }}" height="{{ h.chispa.alto }}" role="img"
+         aria-label="Serie del patrón">{% if h.chispa.ref %}<path d="{{ h.chispa.ref }}" class="ref"/>{% endif %}<path
+         d="{{ h.chispa.linea }}" class="val"/></svg>
+      <span class="ayuda">línea: lo anotado{% if h.chispa.ref %} · punteada: contra qué se mide{% endif %}</span></div>
+    {% endif %}
+  </div>
+  <details class="ayuda" style="margin:6px 0"><summary>Contra qué se mide y cómo se confirma antes de hablar con nadie</summary>
+    <p style="margin:6px 0"><b>Contra qué:</b> {{ h.regla.contra_que }}</p>
+    <p style="margin:6px 0"><b>Cómo se confirma:</b> {{ h.regla.como_confirmar }}</p></details>
+  {% if h.hojas %}<p class="ayuda" style="margin:6px 0"><b>Hojas:</b>
+    {% for r in h.hojas[:12] %}<a href="/validacion/{{ r }}">{{ r }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if h.hojas|length > 12 %} y {{ h.hojas|length - 12 }} más{% endif %}.
+    Doble clic en una casilla de la hoja abre la historia del número.</p>{% endif %}
+  {% if h.revisores %}<details class="ayuda" style="margin:6px 0"><summary>Quién cotejó o firmó esas hojas</summary>
+    {{ h.revisores|join(', ') }}. Es un dato para revisar las hojas, no una conclusión.</details>{% endif %}
+  <form method="post" action="/patrones/{{ h.hallazgo_id }}/constancia" class="constancia">
+    <label><input type="radio" name="constancia" value="sin_hallazgos" required> Revisado, sin hallazgos</label>
+    <label><input type="radio" name="constancia" value="hallazgo"> Hubo hallazgo</label>
+    <input name="nota" maxlength="800" placeholder="Qué se revisó y cómo (obligatorio si hubo hallazgo)" style="flex:1;min-width:240px">
+    <button class="boton mini">Guardar constancia</button>
+  </form>
+</div>
+{% endfor %}
+{% endfor %}
+
+<h2 id="sombra">Medición en sombra</h2>
+<p class="sub">Cuántos patrones encontró la última medición en cada sección, por regla, aunque esté apagada. Sirve para
+calibrar antes de encender: una regla que daría más avisos de los que alguien puede revisar se ajusta primero.
+{% if puede_configurar %}Marca la casilla para encender esa regla en esa sección.{% endif %}</p>
+<form method="post" action="/patrones/configurar">
+<div class="tabla"><table class="matriz">
+<thead><tr><th>Sección</th>{% for c, r in reglas.items() %}<th title="{{ r.nombre }}">{{ r.corto }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for un in unidades %}<tr><td><b>{{ un }}</b></td>
+  {% for c in reglas %}{% set n = sombra.get((un, c), 0) %}<td class="{% if (un, c) in enc %}encendida{% endif %}">
+    <label title="{{ reglas[c].nombre }} en {{ un }}">{% if puede_configurar %}<input type="checkbox" name="s|{{ un }}|{{ c }}" {% if (un, c) in enc %}checked{% endif %}>{% elif (un, c) in enc %}●{% endif %}
+    {{ n if n else '·' }}</label></td>{% endfor %}</tr>
+{% endfor %}
+<tr><td class="ayuda">Total</td>{% for c in reglas %}<td class="ayuda">{{ por_regla.get(c, 0) }}{% if dias %} · {{ '%.2f'|format(por_regla.get(c, 0) / dias) }}/día{% endif %}</td>{% endfor %}</tr>
+</tbody></table></div>
+
+<h2 id="umbrales">Las reglas y sus umbrales</h2>
+<p class="sub">Los umbrales arrancan <b>PROPUESTOS</b>: se confirman con Control de Producción y con la medición en
+sombra. {% if puede_configurar %}Al guardar, el cambio queda en la bitácora con el valor de antes.{% endif %}</p>
+<div class="tabla"><table>
+<thead><tr><th>Regla</th><th>Qué mira</th><th>Umbrales</th></tr></thead><tbody>
+{% for c, r in reglas.items() %}<tr><td><b>{{ r.nombre }}</b></td><td class="ayuda">{{ r.que_mira }}</td>
+<td>{% for k, v in (r.parametros or {}).items() %}<label class="umbral">{{ (r.etiquetas or {}).get(k) or k|replace('_', ' ') }}
+  {% if puede_configurar %}<input name="p|{{ c }}|{{ k }}" value="{{ v }}" inputmode="decimal" size="5">{% else %}<b>{{ v }}</b>{% endif %}</label>{% endfor %}
+  {% if r.actualizado_por %}<div class="ayuda">cambió {{ r.actualizado_por }}, {{ r.actualizado_en|hora_mx('%d/%m %H:%M') }}</div>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if puede_configurar %}<button class="boton">Guardar encendidos y umbrales</button>
+<span class="ayuda">Quien configura no debería ser quien coteja: si es la misma persona, conviene que otra revise las constancias.</span>{% endif %}
+</form>
+
+<h2>Cuánto coincide lo guardado con la foto</h2>
+<p class="sub">Sale del cotejo a ciegas: lo que quien firma vio en la foto contra lo guardado, por columna.</p>
+{% if aciertos %}
+<div class="tabla"><table><thead><tr><th>Bloque</th><th>Columna</th><th>Cotejadas</th><th>Coinciden</th></tr></thead><tbody>
+{% for a in aciertos %}<tr><td>{{ a.bloque }}</td><td>{{ a.campo }}</td><td>{{ a.n }}</td><td>{{ a.ok }} ({{ a.pct }} %)</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}
+<p class="ayuda">Todavía no hay ningún cotejo a ciegas terminado.</p>
+{% endif %}
+
+{% if revisados %}
+<h2>Con constancia</h2>
+<div class="tabla"><table><thead><tr><th>Sección</th><th>Patrón</th><th>Constancia</th><th>Quién y cuándo</th></tr></thead><tbody>
+{% for h in revisados %}<tr><td>{{ h.unidad_id }}</td><td>{{ h.regla.nombre }}<div class="ayuda">{{ h.texto }}</div></td>
+<td>{{ 'Revisado, sin hallazgos' if h.constancia == 'sin_hallazgos' else 'Hubo hallazgo' }}{% if h.nota %}<div class="ayuda">{{ h.nota }}</div>{% endif %}</td>
+<td class="ayuda">{{ h.revisado_por }}, {{ h.revisado_en|hora_mx('%d/%m/%Y %H:%M') }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

@@ -320,6 +320,8 @@ def ctx(request, u, **extra):
     d["marcas_js"] = {k: {"nombre": m.get("nombre"), "simbolo": m.get("simbolo")} for k, m in d["marcas_cat"].items()}
     if u and "reportes.ver" in u["permisos"]:
         _globito_menu(menu, u)
+    if u and "patrones.ver" in u["permisos"]:
+        _numero_menu_patrones(menu)
     d.update(extra)
     return d
 
@@ -2323,6 +2325,193 @@ async def guardar_ciego(reporte_id: str, request: Request, u=Depends(requiere("r
                                 f"espera.{sufijo}", 303)
     return RedirectResponse(f"/validacion/{reporte_id}?msg=Cotejo a ciegas: las {n} casillas coinciden con la foto. "
                             f"Ya puedes firmar.{sufijo}", 303)
+
+
+# ============================================================ PATRONES A REVISAR (plan de alertas, fase 4)
+# Lo que cuadra pero se sale de lo normal, o se repite, por sección. Privado de Dirección (patrones.ver): quien coteja
+# no lo ve, ni en la casilla ni en el menú, porque mostrarle el patrón a quien lo produce le enseña el umbral. Nunca en
+# rojo: es una pregunta, no una alarma. Todo nace apagado y mide en sombra; patrones.configurar lo enciende por sección.
+import patrones as _patrones  # noqa: E402
+
+
+def _patron_reglas():
+    return {r["codigo"]: r for r in todos("SELECT * FROM app.patron_regla ORDER BY orden, codigo")}
+
+
+def _patron_encendidas():
+    return {(r["unidad_id"], r["codigo"]) for r in todos(
+        "SELECT unidad_id, codigo FROM app.patron_seccion WHERE encendida")}
+
+
+def _patrones_abiertos():
+    """Cuántos patrones encendidos esperan constancia. Para el número del menú: si falla, no hay número."""
+    return uno("""SELECT count(*) n FROM app.patron_hallazgo h
+                  JOIN app.patron_seccion s ON s.unidad_id = h.unidad_id AND s.codigo = h.codigo AND s.encendida
+                  WHERE h.vigente AND h.revisado_en IS NULL""")["n"]
+
+
+def _numero_menu_patrones(menu):
+    try:
+        n = _patrones_abiertos()
+    except Exception:
+        return
+    if not n:
+        return
+    for g in menu:
+        for e in g["entradas"]:
+            if e["url"] == "/patrones":
+                e["num"], e["num_txt"] = n, f"{n} patrón(es) esperan revisión"
+                g["num"], g["num_txt"] = n, e["num_txt"]
+
+
+def _chispa(serie, ancho=220, alto=44):
+    """La serie de un patrón como línea (valor) y línea punteada (referencia), en coordenadas de un SVG chico."""
+    pts = [(p[1], p[2]) for p in (serie or []) if isinstance(p[1], (int, float))]
+    if len(pts) < 2:
+        return None
+    vals = [v for v, _ in pts] + [r for _, r in pts if isinstance(r, (int, float))]
+    lo, hi = min(vals), max(vals)
+    if hi == lo:
+        hi = lo + 1
+
+    def y(v):
+        return round(alto - 4 - (v - lo) / (hi - lo) * (alto - 8), 1)
+
+    paso = (ancho - 8) / (len(pts) - 1)
+    linea = " ".join(f"{'M' if i == 0 else 'L'}{round(4 + i * paso, 1)},{y(v)}" for i, (v, _) in enumerate(pts))
+    ref = [r for _, r in pts]
+    refl = (" ".join(f"{'M' if i == 0 else 'L'}{round(4 + i * paso, 1)},{y(r)}" for i, r in enumerate(ref))
+            if all(isinstance(r, (int, float)) for r in ref) else None)
+    return {"linea": linea, "ref": refl, "ancho": ancho, "alto": alto}
+
+
+def _aciertos_ciego():
+    """Cuánto coincidió lo guardado con lo que se vio en la foto, por bloque y columna (cotejo a ciegas, fase 3)."""
+    cuenta = {}
+    for r in todos("""SELECT casillas, respuestas FROM app.cotejo_ciego
+                      WHERE resultado IN ('coincide','difiere') AND respuestas IS NOT NULL"""):
+        for x, resp in zip(r["casillas"] or [], r["respuestas"] or []):
+            b = BLOQUES.get(x.get("bloque")) or {}
+            nombre = dict(b.get("cols", [])).get(x.get("campo"), x.get("campo"))
+            k = (b.get("titulo", x.get("bloque")), nombre)
+            n, ok = cuenta.get(k, (0, 0))
+            cuenta[k] = (n + 1, ok + (1 if resp.get("coincide") else 0))
+    return [{"bloque": k[0], "campo": k[1], "n": n, "ok": ok, "pct": round(100.0 * ok / n)}
+            for k, (n, ok) in sorted(cuenta.items())]
+
+
+@app.get("/patrones", response_class=HTMLResponse)
+def ver_patrones(request: Request, u=Depends(requiere("patrones.ver"))):
+    reglas = _patron_reglas()
+    enc = _patron_encendidas()
+    unidades = [r["unidad_id"] for r in todos(
+        "SELECT unidad_id FROM alze.dim_unidad WHERE activa AND tipo='produccion' ORDER BY unidad_id")]
+    hall = todos("""SELECT h.*, un.nombre unidad FROM app.patron_hallazgo h
+                    LEFT JOIN alze.dim_unidad un ON un.unidad_id = h.unidad_id
+                    WHERE h.vigente ORDER BY h.unidad_id, h.codigo, h.hasta DESC NULLS LAST""")
+    for h in hall:
+        h["chispa"] = _chispa(h["serie"])
+        h["regla"] = reglas.get(h["codigo"]) or {}
+    abiertos = [h for h in hall if (h["unidad_id"], h["codigo"]) in enc and not h["revisado_en"]]
+    revisados = [h for h in hall if h["revisado_en"]]
+    ult = uno("SELECT * FROM app.patron_medicion ORDER BY medicion_id DESC LIMIT 1")
+    sombra = {}
+    for h in hall:
+        sombra[(h["unidad_id"], h["codigo"])] = sombra.get((h["unidad_id"], h["codigo"]), 0) + 1
+    por_regla = {c: sum(n for (un, cc), n in sombra.items() if cc == c) for c in reglas}
+    por_seccion = {}
+    for h in abiertos:
+        por_seccion.setdefault((h["unidad_id"], h["unidad"]), []).append(h)
+    return plantillas.TemplateResponse(request, "patrones.html", ctx(
+        request, u, reglas=reglas, enc=enc, unidades=unidades, por_seccion=por_seccion, revisados=revisados,
+        sombra=sombra, por_regla=por_regla, ult=ult, aciertos=_aciertos_ciego(),
+        dias=((ult["hasta"] - ult["desde"]).days + 1) if ult else 0,
+        puede_configurar="patrones.configurar" in u["permisos"], msg=request.query_params.get("msg")))
+
+
+@app.post("/patrones/medir")
+def medir_patrones(request: Request, u=Depends(requiere("patrones.configurar"))):
+    try:
+        with cx() as c:
+            res = _patrones.medir(c, por=u["usuario"])
+    except Exception as exc:
+        return RedirectResponse(f"/patrones?msg=No se pudo medir: {str(exc)[:200]}. No se cambió nada de lo que ya "
+                                "estaba medido.", 303)
+    auditar(u, "patrones_medir", "patron_medicion", f"{res['desde']}..{res['hasta']}",
+            despues={"total": res["total"], "dias": res["dias"]}, ip=ip_de(request))
+    return RedirectResponse(f"/patrones?msg=Medido del {res['desde']} al {res['hasta']}: {res['total']} patrón(es) en "
+                            "sombra. Sólo se ven arriba los de las secciones encendidas.", 303)
+
+
+@app.post("/patrones/configurar")
+async def configurar_patrones(request: Request, u=Depends(requiere("patrones.configurar"))):
+    """Encender por sección y fijar los umbrales. Todo se valida aquí, no en la pantalla, y queda en la bitácora."""
+    d = await request.form()
+    reglas = _patron_reglas()
+    unidades = [r["unidad_id"] for r in todos(
+        "SELECT unidad_id FROM alze.dim_unidad WHERE activa AND tipo='produccion'")]
+    nuevos_prm = {}
+    for c, r in reglas.items():
+        prm = dict(r["parametros"] or {})
+        for k, viejo in (r["parametros"] or {}).items():
+            x = (d.get(f"p|{c}|{k}") or "").strip()
+            if not x:
+                continue
+            try:
+                v = float(x.replace(",", "."))
+                if v <= 0:
+                    raise ValueError
+            except ValueError:
+                return RedirectResponse(f"/patrones?msg=No se guardó nada: el umbral «{k}» de «{r['nombre']}» tiene "
+                                        "que ser un número mayor que cero.#umbrales", 303)
+            prm[k] = int(v) if v.is_integer() else v
+        if prm != (r["parametros"] or {}):
+            nuevos_prm[c] = (r["parametros"], prm)
+    antes = _patron_encendidas()
+    despues = {(un, c) for un in unidades for c in reglas if d.get(f"s|{un}|{c}")}
+    with cx() as c:
+        for un in unidades:
+            for cod in reglas:
+                quiere = (un, cod) in despues
+                if quiere != ((un, cod) in antes):
+                    c.execute("""INSERT INTO app.patron_seccion (unidad_id, codigo, encendida, actualizado_por,
+                                 actualizado_en) VALUES (%s,%s,%s,%s,now())
+                                 ON CONFLICT (unidad_id, codigo) DO UPDATE SET encendida=EXCLUDED.encendida,
+                                 actualizado_por=EXCLUDED.actualizado_por, actualizado_en=now()""",
+                              (un, cod, quiere, u["usuario"]))
+        for cod, (_, prm) in nuevos_prm.items():
+            c.execute("UPDATE app.patron_regla SET parametros=%s::jsonb, actualizado_por=%s, actualizado_en=now() "
+                      "WHERE codigo=%s", (json.dumps(prm), u["usuario"], cod))
+    prendidas, apagadas = sorted(despues - antes), sorted(antes - despues)
+    if prendidas or apagadas or nuevos_prm:
+        auditar(u, "patrones_configurar", "patron_seccion", None,
+                antes={"encendidas": [f"{a}|{b}" for a, b in sorted(antes)],
+                       "umbrales": {k: v[0] for k, v in nuevos_prm.items()}},
+                despues={"encendidas": [f"{a}|{b}" for a, b in sorted(despues)],
+                         "umbrales": {k: v[1] for k, v in nuevos_prm.items()}}, ip=ip_de(request))
+    return RedirectResponse(f"/patrones?msg=Guardado: {len(prendidas)} encendido(s), {len(apagadas)} apagado(s), "
+                            f"{len(nuevos_prm)} regla(s) con umbral nuevo.", 303)
+
+
+@app.post("/patrones/{hallazgo_id}/constancia")
+async def constancia_patron(hallazgo_id: int, request: Request, u=Depends(requiere("patrones.ver"))):
+    """La constancia positiva: «revisado, sin hallazgos» o el hallazgo, con fecha y quién (skill de control, §8)."""
+    h = uno("SELECT * FROM app.patron_hallazgo WHERE hallazgo_id=%s", (hallazgo_id,))
+    if not h:
+        raise HTTPException(404, detail="Ese patrón no existe.")
+    d = await request.form()
+    res = (d.get("constancia") or "").strip()
+    nota = (d.get("nota") or "").strip()[:800]
+    if res not in ("sin_hallazgos", "hallazgo"):
+        return RedirectResponse("/patrones?msg=Elige si hubo hallazgo o no.", 303)
+    if res == "hallazgo" and not nota:
+        return RedirectResponse("/patrones?msg=Si hubo hallazgo, escribe qué se encontró y cómo se confirmó.", 303)
+    ejecutar("""UPDATE app.patron_hallazgo SET revisado_en=now(), revisado_por=%s, hasta_revisado=hasta,
+                constancia=%s, nota=%s WHERE hallazgo_id=%s""", (u["usuario"], res, nota or None, hallazgo_id))
+    auditar(u, "patron_constancia", "patron_hallazgo", str(hallazgo_id),
+            antes={"codigo": h["codigo"], "unidad_id": h["unidad_id"], "clave": h["clave"]},
+            despues={"constancia": res, "nota": nota}, ip=ip_de(request))
+    return RedirectResponse("/patrones?msg=Constancia guardada. Si el patrón sigue creciendo, vuelve a aparecer.", 303)
 
 
 # ===================================================================== B4
