@@ -230,3 +230,31 @@ aside.historia ol{margin:0;padding-left:18px}aside.historia li{margin:0 0 6px}
 #globo button.hist{margin:8px 0 0}
 .ciego-casilla{display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule)}
 .ciego-casilla input{font-size:20px;min-height:44px;text-align:right}
+
+/* Patrones a revisar (plan de alertas, fase 4): casi negro y con la línea de la serie. Nunca rojo: es una pregunta. */
+.numerito{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:#1f2937;color:#fff;
+font-size:11px;font-weight:600;line-height:18px;text-align:center}
+.dato.patron{border-top-color:#1f2937}
+.tarjeta.patron{border-left:4px solid #1f2937}
+.cabeza-patron{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.icono-serie{width:20px;height:20px;color:#1f2937}
+svg.chispa{display:block;margin:6px 0 2px;background:var(--sup2);border-radius:4px}
+svg.chispa path.val{fill:none;stroke:#1f2937;stroke-width:2}
+svg.chispa path.ref{fill:none;stroke:var(--faint);stroke-width:1.5;stroke-dasharray:4 3}
+form.constancia{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--rule2)}
+form.constancia label{display:flex;gap:6px;align-items:center;min-height:44px;text-transform:none;letter-spacing:0;font-size:14px;font-weight:500;color:inherit;white-space:nowrap;margin:0}
+.cuerpo-patron{display:flex;gap:18px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.cuerpo-patron>p{flex:1 1 320px}
+.serie-patron{display:flex;flex-direction:column;gap:2px}
+table.matriz td,table.matriz th{text-align:center;padding:6px 4px}
+table.matriz th:first-child{text-align:left}
+table.matriz td:first-child{text-align:left}
+table.matriz td.encendida{background:var(--sup2);box-shadow:inset 0 -3px 0 #1f2937}
+table.matriz label{display:flex;gap:4px;align-items:center;justify-content:center;min-height:32px}
+label.umbral{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:0 0 6px;font-size:13px;text-transform:none;letter-spacing:0;font-weight:500;color:inherit}
+label.umbral input{width:72px;flex:0 0 72px}
+table.matriz label{text-transform:none;letter-spacing:0;font-weight:500;color:inherit;margin:0}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .numerito{background:#cbd5e1;color:#0e141a}
+:root:not([data-theme=light]) .tarjeta.patron{border-left-color:#cbd5e1}
+:root:not([data-theme=light]) svg.chispa path.val{stroke:#cbd5e1}
+:root:not([data-theme=light]) .icono-serie{color:#cbd5e1}}
