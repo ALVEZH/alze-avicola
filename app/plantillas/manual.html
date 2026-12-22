@@ -23,6 +23,38 @@ cambiar un nombre o mover una pantalla no requiere publicar nada.</p></div>
 <details><summary>Nada es real hasta que se firma</summary>
 <p class="ayuda">La transcripción automática produce datos <b>provisionales</b>. Solo la firma de Control de Producción, con su usuario, los convierte en datos reales. Un indicador construido con datos sin firmar se muestra siempre marcado como provisional.</p></details>
 </div>
+<h2>Del papel a la firma: el proceso completo</h2>
+<p class="sub">Quién hace cada paso y qué hace el sistema. En la pantalla, el botón <b>¿Cómo se usa?</b> de cualquier
+hoja (en <a href="/validacion">Dudas</a>) recorre lo mismo sobre la hoja que se está viendo.</p>
+{% macro chip(k) %}<span style="white-space:nowrap"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span> {{ marcas_cat[k].nombre }}</span>{% endmacro %}
+<div class="tabla"><table><thead><tr><th>#</th><th>Paso</th><th>Quién</th><th>Qué hace</th><th>Qué queda</th></tr></thead><tbody>
+<tr><td>1</td><td><b>Foto</b></td><td>La granja</td><td>Manda la foto de la hoja al grupo de WhatsApp. El bot la recibe y el sistema mide su calidad.</td><td>La foto original, que nunca se modifica</td></tr>
+<tr><td>2</td><td><b>Lectura</b></td><td>El sistema, a sus horas (Tareas)</td><td>Lee la foto dos veces por separado y transcribe literal; lo que no lee con certeza queda vacío.</td><td>La hoja en «transcrito»: provisional</td></tr>
+<tr><td>3</td><td><b>Marcas</b></td><td>El sistema</td><td>Revisa las cuentas de la hoja y pinta cada duda con el color de su origen:
+{{ chip('lectura') }}, {{ chip('papel') }} o {{ chip('rango') }}. Cuenta lo que falta para firmar.</td><td>El globito con candado en la hoja, en la bandeja y en el menú</td></tr>
+<tr><td>4</td><td><b>Cotejo</b></td><td>Control de Producción</td><td>Con la foto junto a la grilla, corrige lo que la foto dice distinto (la marca se cierra sola) o cierra la marca con su causa.</td><td>Cada cambio con el valor de antes y el de después, quién, cuándo y por qué</td></tr>
+<tr><td>5</td><td><b>Cotejo a ciegas</b></td><td>Quien firma</td><td>Escribe unas casillas al azar mirando la foto, sin ver la lectura. Si no coinciden, se marcan y la firma espera.</td><td>El resultado del cotejo a ciegas</td></tr>
+<tr><td>6</td><td><b>Firma</b></td><td>Control de Producción</td><td>No se puede firmar con marcas {{ chip('lectura') }} o {{ chip('papel') }} abiertas: el sistema dice cuáles faltan.
+{{ chip('rango') }} no detiene la firma.</td><td>La hoja congelada, con la huella de sus cifras y de su foto. Desde aquí los datos son reales</td></tr>
+<tr><td>7</td><td><b>Reabrir</b></td><td>Root, nunca quien firmó</td><td>Con un motivo del catálogo y una explicación.</td><td>Las cifras firmadas, guardadas en la bitácora</td></tr>
+<tr><td>8</td><td><b>Historia</b></td><td>Cualquiera que vea la hoja</td><td>Doble clic en una casilla (o Alt+H): de dónde salió el número, quién lo cambió, cuándo y por qué.</td><td>—</td></tr>
+<tr><td>9</td><td><b>Patrones</b></td><td>El sistema cada noche; los revisa Dirección (Root)</td><td>Busca lo que cuadra en cada hoja pero se repite o se sale de lo normal en la serie de cada parvada. No acusa a nadie: se confirma por otro camino (un conteo, las ventas, las compras).</td><td>La constancia «revisado, sin hallazgos» o el hallazgo, en <a href="/patrones">Patrones a revisar</a></td></tr>
+<tr><td>10</td><td><b>Bitácora</b></td><td>El sistema cada noche</td><td>Comprueba que nadie reescribió ni borró un renglón. Si se rompe, la tarea queda en error y dice en qué renglón.</td><td>La cadena de huellas</td></tr>
+<tr><td>11</td><td><b>Resumen de la mañana</b></td><td>El sistema, por WhatsApp, cuando se encienda en <a href="/alertas">Alertas</a></td><td>Para quien coteja: las hojas que esperan firma y lo que les falta, y la hoja de ayer que todavía no llega. Para Dirección: los patrones nuevos y la última huella de la bitácora.</td><td>El aviso, con su vista previa igual a lo que sale</td></tr>
+</tbody></table></div>
+<div class="tarjeta">
+<details><summary>Por qué un solo color por casilla, y por qué no hay «culpables»</summary>
+<p class="ayuda">El color dice <b>de dónde viene</b> la duda, no de quién es la culpa. Una {{ chip('lectura') }} es de la
+máquina y nunca cuenta contra nadie. Un {{ chip('papel') }} es una cuenta del propio papel que no sale: se mira la foto y se
+dice por qué. Si una casilla tiene varias marcas, se pinta con la primera de ese orden y las demás se ven al pararse en
+ella. En gris, <b>«No se pudo comprobar»</b>: faltó el dato con qué comparar (por ejemplo, la hoja del día anterior);
+no detiene la firma. Los colores, las figuras y sus textos se cambian en Catálogos → Colores de las marcas; los textos del recorrido
+guiado, en Catálogos → Recorrido guiado.</p></details>
+<details><summary>Lo que el sistema no detecta solo</summary>
+<p class="ayuda">Una hoja que cuadra perfecto con un número menor al real, o un acuerdo entre quien llena la hoja y quien
+la coteja. Para eso están los patrones de la serie, el cotejo a ciegas y, sobre todo, los conteos sorpresa y el cruce con
+ventas y compras, que hace una persona.</p></details>
+</div>
 <h2>La interpretación de las fotos</h2>
 <p class="sub">Es la única parte del sistema que se conecta a un modelo de inteligencia artificial.
 Lee la foto del reporte y la convierte en la capa cruda. No decide nada: transcribe.</p>
@@ -120,8 +152,8 @@ reporte.</p></details>
 </div>
 <h2>Los tres perfiles</h2>
 <div class="tabla"><table><thead><tr><th>Perfil</th><th>Puede</th><th>No puede</th></tr></thead><tbody>
-<tr><td><b>Root</b></td><td>Todo, incluidas llaves de API y la matriz de permisos</td><td>—</td></tr>
-<tr><td><b>Operador</b></td><td>Usuarios, catálogos, captura, corrección y firma de validación</td><td>Cambiar la matriz de permisos ni las llaves de API</td></tr>
+<tr><td><b>Root</b></td><td>Todo, incluidas llaves de API, la matriz de permisos, reabrir una hoja firmada y Patrones a revisar</td><td>Reabrir una hoja que firmó él mismo</td></tr>
+<tr><td><b>Operador</b></td><td>Usuarios, catálogos, captura, corrección, cotejo y firma; alertas</td><td>Cambiar la matriz de permisos ni las llaves de API; reabrir una hoja firmada; ver Patrones a revisar</td></tr>
 <tr><td><b>Consulta</b></td><td>Ver tablero, reportes y catálogos</td><td>Modificar cualquier cosa</td></tr>
 </tbody></table></div>
 <div class="aviso b">Las capturas de cada pantalla, el paso a paso del validador y el glosario están en la <a href="/guia">Guía</a>. La documentación técnica, en la <a href="/wiki">Wiki</a>.</div>

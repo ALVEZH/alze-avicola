@@ -35,7 +35,11 @@ Corre en su propio servicio con prioridad baja de CPU, para que interpretar foto
   <td class="ayuda">{{ t.actualizado_por }} &middot; {{ t.actualizado_en|hora_mx('%d/%m/%Y %H:%M') }}</td></tr>{% endif %}
 </tbody></table></div>
 
-{% if puede_editar %}
+{% if not t.permitida %}
+<p class="ayuda" style="margin-top:14px">Esta tarea vigila el cotejo: su horario y «Correr ahora» los maneja sólo
+quien configura los patrones.</p>
+{% endif %}
+{% if puede_editar and t.permitida %}
 <form method="post" action="/tareas/{{ t.tarea_id }}" style="margin-top:14px">
   <div class="fila2">
     <div class="campo"><label>¿Corre sola?</label>
@@ -61,7 +65,7 @@ Corre en su propio servicio con prioridad baja de CPU, para que interpretar foto
 </form>
 {% endif %}
 
-{% if puede_ejecutar %}
+{% if puede_ejecutar and t.permitida %}
 <form method="post" action="/tareas/{{ t.tarea_id }}/ejecutar" style="margin-top:12px">
   <button class="sec">Correr ahora</button>
   <div class="ayuda" style="margin-top:8px">Sirve para recuperar un horario que no corrió. Si ya hay una

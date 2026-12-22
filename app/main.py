@@ -985,6 +985,21 @@ CATALOGOS = {
             ("en_casilla", "Se pinta en la casilla", "booleano", None, True),
             ("descripcion", "Qué quiere decir", "texto", None, True),
         ]},
+    "recorrido": {
+        "tabla": "app.recorrido_paso", "pk": ["pantalla", "orden"], "titulo": "Recorrido guiado",
+        "desc": "Los pasos del botón «¿Cómo se usa?» de la pantalla de cotejo: título, texto y dónde se detiene. "
+                "En el texto, {lectura}, {papel}, {rango} y {firma} se pintan con la figura y el nombre de Colores "
+                "de las marcas; **así** va en negritas. Al cambiar un texto, el recorrido se vuelve a abrir solo una "
+                "vez a cada persona (si ayuda.recorrido_solo está en «sí»).",
+        "orden": "pantalla, orden", "permiso_ver": "validaciones.ver", "permiso_editar": "validaciones.editar",
+        "cols": [
+            ("pantalla", "Pantalla", "opcion", "cotejo", True),
+            ("orden", "Orden", "entero", None, True),
+            ("donde", "Dónde se detiene", "opcion", "centro|faltan|colores|casilla|foto|historia|firma", True),
+            ("titulo", "Título", "texto", None, True),
+            ("texto", "Texto", "texto", None, True),
+            ("activo", "Activo", "booleano", None, True),
+        ]},
     "causas": {
         "tabla": "app.causa_resolucion", "pk": ["clave"], "titulo": "Causas para cerrar una marca",
         "desc": "Por qué se cierra una marca del cotejo. «Sirve para» dice a qué colores aplica (lectura, papel, "
@@ -1536,6 +1551,26 @@ def _causas():
         return []
 
 
+def _recorrido(pantalla):
+    """
+    Pasos del recorrido «¿Cómo se usa?» (app.recorrido_paso, Catálogos → Recorrido guiado) y si se abre solo.
+    Es ayuda: si la tabla no responde, la pantalla sigue sin el botón (falla abierta). La versión es la huella de los
+    textos, para que el recorrido se vuelva a abrir una vez cuando alguien los cambia.
+    """
+    try:
+        pasos = todos("""SELECT orden, donde, titulo, texto FROM app.recorrido_paso
+                         WHERE pantalla=%s AND activo ORDER BY orden""", (pantalla,))
+    except Exception:
+        return {"pasos": [], "version": "", "solo": False}
+    huella = hashlib.sha256("\x1f".join(f"{p['donde']}\x1e{p['titulo']}\x1e{p['texto']}" for p in pasos)
+                            .encode("utf-8")).hexdigest()[:12]
+    try:
+        solo = str(config("ayuda.recorrido_solo", "true") or "true").strip().lower() != "false"
+    except Exception:
+        solo = False
+    return {"pasos": [dict(p) for p in pasos], "version": huella, "solo": solo}
+
+
 def _exige_resolver():
     """cotejo.firma_exige_resolver. Es un control: sólo un «false» explícito lo apaga; vacío o ilegible, exige."""
     try:
@@ -1741,7 +1776,7 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
         request, u, rep=rep, bloques=bloques, validaciones=validaciones, firmas=firmas,
         causas_js=_causas(), corregidas=corregidas, cerradas=cerradas, exige_resolver=exige,
         candado=(exige and dudas["faltan"] > 0),
-        texto_faltan=marcas.texto_faltan(dudas["cuenta"], cat),
+        texto_faltan=marcas.texto_faltan(dudas["cuenta"], cat), recorrido=_recorrido("cotejo"),
         firma=firma, puede_reabrir=puede_reabrir, yo_firme=yo_firme,
         ciego_n=_muestra_ciega(),
         ciego_falta=(rep["estado"] != "validado" and "reportes.validar" in u["permisos"]
@@ -2914,6 +2949,8 @@ async def ejecutar_interpretacion(request: Request, u=Depends(requiere("sistema.
 def ver_tareas(request: Request, u=Depends(requiere("config.ver"))):
     import planificador
     tareas = todos("SELECT * FROM app.tarea ORDER BY orden, tarea_id")
+    for t in tareas:
+        t["permitida"] = _permite(u, t)
     corridas = todos("""SELECT c.*, t.nombre FROM app.tarea_corrida c
                         JOIN app.tarea t ON t.tarea_id = c.tarea_id
                         ORDER BY c.inicio DESC LIMIT 80""")
@@ -2940,6 +2977,8 @@ async def guardar_tarea(tarea_id: str, request: Request, u=Depends(requiere("con
     antes = uno("SELECT * FROM app.tarea WHERE tarea_id=%s", (tarea_id,))
     if not antes:
         raise HTTPException(404, detail="Esa tarea no existe.")
+    if not _permite(u, antes):
+        raise HTTPException(403, detail=_SOLO_DIRECCION)
 
     modo = (d.get("modo") or antes["modo"]).strip()
     if modo not in ("horas", "intervalo"):
@@ -2984,8 +3023,11 @@ async def guardar_tarea(tarea_id: str, request: Request, u=Depends(requiere("con
 @app.post("/tareas/{tarea_id}/ejecutar")
 async def ejecutar_tarea_ahora(tarea_id: str, request: Request,
                                u=Depends(requiere("sistema.ejecutar"))):
-    if not uno("SELECT 1 FROM app.tarea WHERE tarea_id=%s", (tarea_id,)):
+    t = uno("SELECT * FROM app.tarea WHERE tarea_id=%s", (tarea_id,))
+    if not t:
         raise HTTPException(404, detail="Esa tarea no existe.")
+    if not _permite(u, t):
+        raise HTTPException(403, detail=_SOLO_DIRECCION)
     _disparar(tarea_id, u["usuario"])
     auditar(u, "tarea_ejecutar", "tarea", tarea_id, ip=ip_de(request))
     return RedirectResponse(
@@ -4256,6 +4298,19 @@ async def probar_bitacora(request: Request, u=Depends(requiere("config.editar_ro
 # Nacen apagadas y en modo simulacion, porque encender una alerta es
 # decidir a quien se le va a interrumpir el dia.
 # =====================================================================
+def _permite(u, fila):
+    """Una alerta o una tarea puede pedir un permiso además del de su pantalla (su columna `permiso`; vacía = basta el
+    de la pantalla). Lo que vigila al cotejo —los patrones, la bitácora— no lo lee ni lo maneja quien coteja: verlo le
+    enseña el umbral. Hallazgo de la prueba como usuario del 21-dic-2026: Consulta y Operador leían el resumen de
+    Dirección escribiendo la dirección a mano, y Operador corría la medición de patrones desde Tareas."""
+    p = (fila or {}).get("permiso")
+    return not p or p in u["permisos"]
+
+
+_SOLO_DIRECCION = ("Esto lleva los patrones a revisar o vigila el cotejo: lo lee y lo maneja sólo quien puede "
+                   "ver y configurar los patrones.")
+
+
 @app.get("/alertas", response_class=HTMLResponse)
 def ver_alertas(request: Request, vista: str = None, fecha: str = None,
                 u=Depends(requiere("alertas.ver"))):
@@ -4265,15 +4320,23 @@ def ver_alertas(request: Request, vista: str = None, fecha: str = None,
         solo_simular = _al.simulando(c)
     # «Redactar ahora»: lo que mandaría una alerta para ese día, sin guardar ni mandar nada, y si saldría y a quién,
     # con la misma decisión que el envío. Es la forma de ver una alerta antes de encenderla.
+    if vista and not _permite(u, uno("SELECT * FROM app.alerta WHERE alerta_id=%s", (vista,))):
+        raise HTTPException(403, detail=_SOLO_DIRECCION)
     previa = _al.vista_previa(vista, _fecha_o_none(fecha)) if vista else None
+    alertas_ = todos("SELECT * FROM app.alerta ORDER BY orden")
+    for a in alertas_:
+        a["permitida"] = _permite(u, a)
+    enviadas = todos("""SELECT e.*, a.nombre, to_jsonb(a)->>'permiso' AS permiso FROM app.alerta_enviada e
+                        JOIN app.alerta a ON a.alerta_id = e.alerta_id
+                        ORDER BY e.momento DESC LIMIT 60""")
+    for e in enviadas:          # el texto no se manda al navegador de quien no lo puede leer: esconderlo no basta
+        if not _permite(u, e):
+            e["mensaje"], e["respuesta"] = "Resumen para Dirección: " + _SOLO_DIRECCION[0].lower() + _SOLO_DIRECCION[1:], None
     return plantillas.TemplateResponse(request, "alertas.html", ctx(
         request, u, previa=previa, ayer=_hoy_local() - _td(days=1), letras=list(_al.LETRAS_DIA),
         nombres_dia={"L": "lun", "M": "mar", "X": "mié", "J": "jue", "V": "vie", "S": "sáb", "D": "dom"},
         pie=config("alertas.pie", ""), marcadores=_al.MARCADORES,
-        alertas=todos("SELECT * FROM app.alerta ORDER BY orden"),
-        enviadas=todos("""SELECT e.*, a.nombre FROM app.alerta_enviada e
-                          JOIN app.alerta a ON a.alerta_id = e.alerta_id
-                          ORDER BY e.momento DESC LIMIT 60"""),
+        alertas=alertas_, enviadas=enviadas,
         destino=config("alertas.destino"),
         solo_simular=solo_simular,
         silencio=silencio,
@@ -4320,6 +4383,8 @@ async def guardar_alerta(alerta_id: str, request: Request,
     a = uno("SELECT * FROM app.alerta WHERE alerta_id=%s", (alerta_id,))
     if not a:
         raise HTTPException(404, detail="Esa alerta no existe.")
+    if not _permite(u, a):
+        raise HTTPException(403, detail=_SOLO_DIRECCION)
     activa = d.get("activa") == "true"
     umbral = (d.get("umbral") or "").strip() or None
     destino = (d.get("destinos") or d.get("destino") or "").strip() or None
@@ -4362,9 +4427,11 @@ async def guardar_alerta(alerta_id: str, request: Request,
 async def redactar_alerta(alerta_id: str, request: Request, u=Depends(requiere("alertas.editar"))):
     """Vista previa: redacta lo que mandaría la alerta para un día, sin guardar ni mandar."""
     d = await request.form()
-    a = uno("SELECT alerta_id FROM app.alerta WHERE alerta_id=%s", (alerta_id,))
+    a = uno("SELECT * FROM app.alerta WHERE alerta_id=%s", (alerta_id,))
     if not a:
         raise HTTPException(404, detail="Esa alerta no existe.")
+    if not _permite(u, a):
+        raise HTTPException(403, detail=_SOLO_DIRECCION)
     fecha = _fecha_o_none((d.get("fecha") or "").strip())
     return RedirectResponse(f"/alertas?vista={alerta_id}&fecha={fecha or ''}#previa", 303)
 
@@ -4400,7 +4467,7 @@ def ver_guia(request: Request, u=Depends(requiere("reportes.ver"))):
             "hay": os.path.isfile(png),
             "cuando": (_dt.fromtimestamp(os.path.getmtime(png), timezone.utc)
                        if os.path.isfile(png) else None)})
-    reglas = todos("""SELECT codigo, nombre, descripcion, nivel, activa, bloque
+    reglas = todos("""SELECT codigo, nombre, descripcion, nivel, activa, bloque, origen
                       FROM app.regla_validacion ORDER BY bloque, codigo""")
     return plantillas.TemplateResponse(request, "guia.html", ctx(
         request, u, secciones=secciones, reglas=reglas,

@@ -56,7 +56,9 @@ pasa cada hora: cada alerta se evalúa a partir de su hora, los días que diga, 
     {% if a.hora %}<span class="ayuda">· a partir de las {{ a.hora }}</span>{% endif %}
     {% if a.dias and a.dias != 'L,M,X,J,V,S,D' %}<span class="ayuda">· {{ a.dias }}</span>{% endif %}</h3>
   <p class="ayuda">{{ a.descripcion }}</p>
-  {% if puede_editar %}
+  {% if not a.permitida %}
+  <p class="ayuda">Lleva los patrones a revisar: lo configura y lo lee sólo quien puede ver los patrones.</p>
+  {% elif puede_editar %}
   <form method="post" action="/alertas/{{ a.alerta_id }}">
     <div class="fila2">
       <div class="campo"><label>¿Encendida?</label>
