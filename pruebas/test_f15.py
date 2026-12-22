@@ -271,12 +271,12 @@ def test_guardar_una_alerta_con_hora_dias_y_destinatarios():
     try:
         r = c.post("/alertas/hojas_sin_cotejar",
                    data={"activa": "false", "umbral": "4", "hora": "9:15", "dias": ["L", "X"],
-                         "destinos": "111, 222", "plantilla": "Hay {n} hojas"})
+                         "destinos": "5212220000001, 5212220000002", "plantilla": "Hay {n} hojas"})
         assert r.status_code == 303
         with db() as cx:
             fila = cx.execute("SELECT activa, umbral, hora, dias, destinos, plantilla FROM app.alerta "
                               "WHERE alerta_id='hojas_sin_cotejar'").fetchone()
-        assert fila == (False, "4", "09:15", "L,X", "111, 222", "Hay {n} hojas")
+        assert fila == (False, "4", "09:15", "L,X", "5212220000001, 5212220000002", "Hay {n} hojas")
         r = c.post("/alertas/hojas_sin_cotejar", data={"activa": "false", "hora": "25:00"})
         from urllib.parse import unquote
         assert r.status_code == 303 and "no es válida" in unquote(r.headers["location"])

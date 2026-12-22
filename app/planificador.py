@@ -33,6 +33,9 @@ DSN = os.environ.get("AVICOLA_DB_DSN") or next(
     if l.startswith("AVICOLA_DB_DSN="))
 
 _seguir = True
+# El código de las tareas se carga de la carpeta de este archivo, no de una ruta fija: así el ensayo corre su propia
+# copia y no la de producción (antes decía /opt/avicola/app; visto el 22-dic-2026).
+_AQUI = os.path.dirname(os.path.abspath(__file__))
 
 
 def _cx():
@@ -144,7 +147,7 @@ def refrescar_proxima(cx, tarea_id):
 # =================================================================== tareas
 def _tarea_interpretar(cx, corrida_id):
     """Manda al modelo las fotos que llegaron y todavía no se han leído."""
-    sys.path.insert(0, "/opt/avicola/app")
+    sys.path.insert(0, _AQUI)
     import interprete
     limite = int(config(cx, "captura.lote_max", "20") or 20)
     hay, fuente, nota = interprete.credenciales({"api_key": config(cx, "modelo.api_key")})
@@ -169,22 +172,56 @@ def _tarea_interpretar(cx, corrida_id):
 
 def _tarea_alertas(cx, corrida_id):
     """Evalúa las alertas encendidas. No cuesta: sale por Evolution."""
-    sys.path.insert(0, "/opt/avicola/app")
+    sys.path.insert(0, _AQUI)
     import alertas
     r = alertas.revisar()
     partes = [f"{r['evaluadas']} evaluada(s)", f"{r['disparadas']} disparada(s)"]
     if r["enviadas"]:
         partes.append(f"{r['enviadas']} enviada(s)")
+    if r.get("fallidas"):
+        partes.append(f"{r['fallidas']} sin entregar")
     if r["simuladas"]:
         partes.append(f"{r['simuladas']} simulada(s)")
+    if r.get("en_silencio"):
+        partes.append(f"{r['en_silencio']} en espera por el horario de silencio")
     if r["repetidas"]:
         partes.append(f"{r['repetidas']} ya avisada(s), no se repiten")
-    return {"procesadas": r["enviadas"] + r["simuladas"], "fallidas": 0,
+    return {"procesadas": r["enviadas"] + r["simuladas"], "fallidas": r.get("fallidas", 0),
             "mensaje": " · ".join(partes), "detalle": r}
 
 
+def _tarea_patrones(cx, corrida_id):
+    """
+    Mide los patrones cada noche (plan de alertas, fase 5, TODO W54): hasta ayer, con la ventana de
+    patrones.ventana_dias. Sólo escribe en las tablas de patrones; lo que ven arriba es sólo lo de las secciones
+    encendidas, así que medir no le prende un número a nadie que no lo haya pedido.
+    """
+    sys.path.insert(0, _AQUI)
+    import patrones
+    r = patrones.medir(cx, por="tarea nocturna")
+    return {"procesadas": r["total"], "fallidas": 0,
+            "mensaje": f"Medido del {r['desde']} al {r['hasta']}: {r['total']} patrón(es) en sombra.",
+            "detalle": {k: r[k] for k in ("desde", "hasta", "total", "dias") if k in r}}
+
+
+def _tarea_bitacora(cx, corrida_id):
+    """
+    Verifica la cadena de la bitácora cada noche (TODO W51). Si no cuadra, la corrida queda en ERROR con el renglón
+    donde se rompió, a la vista en Tareas; y el resumen para Dirección lo dice al día siguiente.
+    """
+    sys.path.insert(0, _AQUI)
+    import bitacora
+    r = bitacora.verificar(cx)
+    if not r["integra"]:
+        raise RuntimeError(r["mensaje"])
+    return {"procesadas": r["renglones"], "fallidas": 0, "mensaje": r["mensaje"],
+            "detalle": {"ultimo": r["ultimo"], "huella": r["huella"]}}
+
+
 TAREAS = {"interpretar_imagenes": _tarea_interpretar,
-          "revisar_alertas": _tarea_alertas}
+          "revisar_alertas": _tarea_alertas,
+          "medir_patrones": _tarea_patrones,
+          "verificar_bitacora": _tarea_bitacora}
 
 
 # ================================================================ ejecución
