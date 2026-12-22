@@ -985,6 +985,21 @@ CATALOGOS = {
             ("en_casilla", "Se pinta en la casilla", "booleano", None, True),
             ("descripcion", "Qué quiere decir", "texto", None, True),
         ]},
+    "recorrido": {
+        "tabla": "app.recorrido_paso", "pk": ["pantalla", "orden"], "titulo": "Recorrido guiado",
+        "desc": "Los pasos del botón «¿Cómo se usa?» de la pantalla de cotejo: título, texto y dónde se detiene. "
+                "En el texto, {lectura}, {papel}, {rango} y {firma} se pintan con la figura y el nombre de Colores "
+                "de las marcas; **así** va en negritas. Al cambiar un texto, el recorrido se vuelve a abrir solo una "
+                "vez a cada persona (si ayuda.recorrido_solo está en «sí»).",
+        "orden": "pantalla, orden", "permiso_ver": "validaciones.ver", "permiso_editar": "validaciones.editar",
+        "cols": [
+            ("pantalla", "Pantalla", "opcion", "cotejo", True),
+            ("orden", "Orden", "entero", None, True),
+            ("donde", "Dónde se detiene", "opcion", "centro|faltan|colores|casilla|foto|historia|firma", True),
+            ("titulo", "Título", "texto", None, True),
+            ("texto", "Texto", "texto", None, True),
+            ("activo", "Activo", "booleano", None, True),
+        ]},
     "causas": {
         "tabla": "app.causa_resolucion", "pk": ["clave"], "titulo": "Causas para cerrar una marca",
         "desc": "Por qué se cierra una marca del cotejo. «Sirve para» dice a qué colores aplica (lectura, papel, "
@@ -1536,6 +1551,26 @@ def _causas():
         return []
 
 
+def _recorrido(pantalla):
+    """
+    Pasos del recorrido «¿Cómo se usa?» (app.recorrido_paso, Catálogos → Recorrido guiado) y si se abre solo.
+    Es ayuda: si la tabla no responde, la pantalla sigue sin el botón (falla abierta). La versión es la huella de los
+    textos, para que el recorrido se vuelva a abrir una vez cuando alguien los cambia.
+    """
+    try:
+        pasos = todos("""SELECT orden, donde, titulo, texto FROM app.recorrido_paso
+                         WHERE pantalla=%s AND activo ORDER BY orden""", (pantalla,))
+    except Exception:
+        return {"pasos": [], "version": "", "solo": False}
+    huella = hashlib.sha256("\x1f".join(f"{p['donde']}\x1e{p['titulo']}\x1e{p['texto']}" for p in pasos)
+                            .encode("utf-8")).hexdigest()[:12]
+    try:
+        solo = str(config("ayuda.recorrido_solo", "true") or "true").strip().lower() != "false"
+    except Exception:
+        solo = False
+    return {"pasos": [dict(p) for p in pasos], "version": huella, "solo": solo}
+
+
 def _exige_resolver():
     """cotejo.firma_exige_resolver. Es un control: sólo un «false» explícito lo apaga; vacío o ilegible, exige."""
     try:
@@ -1741,7 +1776,7 @@ def ver_validacion(reporte_id: str, request: Request, dia: str = None,
         request, u, rep=rep, bloques=bloques, validaciones=validaciones, firmas=firmas,
         causas_js=_causas(), corregidas=corregidas, cerradas=cerradas, exige_resolver=exige,
         candado=(exige and dudas["faltan"] > 0),
-        texto_faltan=marcas.texto_faltan(dudas["cuenta"], cat),
+        texto_faltan=marcas.texto_faltan(dudas["cuenta"], cat), recorrido=_recorrido("cotejo"),
         firma=firma, puede_reabrir=puede_reabrir, yo_firme=yo_firme,
         ciego_n=_muestra_ciega(),
         ciego_falta=(rep["estado"] != "validado" and "reportes.validar" in u["permisos"]
@@ -4400,7 +4435,7 @@ def ver_guia(request: Request, u=Depends(requiere("reportes.ver"))):
             "hay": os.path.isfile(png),
             "cuando": (_dt.fromtimestamp(os.path.getmtime(png), timezone.utc)
                        if os.path.isfile(png) else None)})
-    reglas = todos("""SELECT codigo, nombre, descripcion, nivel, activa, bloque
+    reglas = todos("""SELECT codigo, nombre, descripcion, nivel, activa, bloque, origen
                       FROM app.regla_validacion ORDER BY bloque, codigo""")
     return plantillas.TemplateResponse(request, "guia.html", ctx(
         request, u, secciones=secciones, reglas=reglas,

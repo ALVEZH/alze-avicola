@@ -25,7 +25,7 @@ corregirlas, alguien distinto de quien firmó la reabre.
 <div class="rejilla">
 <div class="dato"><div class="t">Casetas</div><div class="n">{{ resumen.casetas }}</div></div>
 <div class="dato"><div class="t">Piezas</div><div class="n">{{ '{:,}'.format(resumen.piezas) }}</div></div>
-<div class="dato {% if dudas.faltan %}wa{% else %}ok{% endif %}">
+<div class="dato {% if dudas.faltan %}wa{% else %}ok{% endif %}" id="dato-faltan">
   <div class="t">{% if rep.estado == 'validado' %}Sin resolver al firmar{% else %}Falta para firmar{% endif %}</div>
   <div class="n">{% if dudas.faltan %}<span class="globito" style="font-size:19px" title="Puntos por resolver antes de poder firmar"><svg aria-hidden="true" style="width:16px;height:16px"><use href="#i-candado"/></svg>{{ dudas.faltan }}</span>{% else %}0{% endif %}</div></div>
 <div class="dato"><div class="t">Correcciones</div><div class="n">{{ correcciones|length }}</div></div>
@@ -34,6 +34,7 @@ corregirlas, alguien distinto de quien firmó la reabre.
 {# F17: la lista de validaciones se fue. Cada duda vive en su celda; la foto, en una ventana
    emergente que se mueve y se redimensiona, para que la grilla sea lo primero. #}
 <div class="barra-cotejo">
+  {% if recorrido and recorrido.pasos %}<button type="button" class="sec mini" id="btnrecorrido" onclick="recorrido.abrir(0)" title="Recorrido guiado de esta pantalla">¿Cómo se usa?</button>{% endif %}
   {% if hay_imagen %}
     <button type="button" class="sec mini" id="btnfoto" onclick="foto.alternar()">Ver la foto <span class="ayuda" style="margin:0;display:inline">Alt+F</span></button>
   {% else %}
@@ -64,7 +65,7 @@ corregirlas, alguien distinto de quien firmó la reabre.
   {% for k in ('lectura','papel','rango') %}<span class="item" title="{{ marcas_cat[k].descripcion }}"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span><b>{{ marcas_cat[k].nombre }}</b>{% if not marcas_cat[k].detiene_firma %} <span style="font-size:12px">(no detiene la firma)</span>{% endif %}</span>{% endfor %}
   <span class="item"><span class="fig" style="background:var(--faint);width:9px;height:9px;border-radius:50%" aria-hidden="true"></span>No se pudo comprobar</span>
 </div>
-<p class="ayuda">Una celda vacía en el papel cuenta como <b>0</b>. Cada casilla marcada dice, al pasar el mouse o al
+<p class="ayuda" id="ayuda-historia">Una celda vacía en el papel cuenta como <b>0</b>. Cada casilla marcada dice, al pasar el mouse o al
 pararte en ella, qué se midió, contra qué y qué hacer. <b>Doble clic en cualquier casilla</b> (o Alt+H parado en ella):
 de dónde salió ese número, quién lo cambió y por qué. Si una casilla tiene varias marcas, manda la primera en este
 orden: {% for k in ('lectura','papel','rango') %}{{ marcas_cat[k].nombre|lower }}{{ ', ' if not loop.last }}{% endfor %}.
@@ -166,7 +167,7 @@ catálogo de parvadas: se atienden una vez en <a href="/catalogos">Catálogos</a
 
 {% if puede_firmar and rep.estado != 'validado' %}
 <div class="grupo">Dictamen</div>
-<div class="tarjeta"><form method="post" action="/validacion/{{ rep.reporte_id }}/dictamen">
+<div class="tarjeta" id="dictamen"><form method="post" action="/validacion/{{ rep.reporte_id }}/dictamen">
 {% if candado %}
 <div class="aviso w" id="candado"><span class="globito" style="margin-right:6px"><svg aria-hidden="true"><use href="#i-candado"/></svg>{{ dudas.faltan }}</span>
 <b>Todavía no se puede aprobar: {{ texto_faltan }}.</b> Cierra cada marca con su causa (pasa el mouse sobre la casilla)
@@ -406,4 +407,116 @@ document.addEventListener('keydown',e=>{
   if(e.ctrlKey&&e.key==='Enter'){ const f=document.getElementById('frmceldas'); if(f){ e.preventDefault(); f.requestSubmit(); } }
 });
 </script>
+
+{% if recorrido and recorrido.pasos %}
+{# Fase 6 (21-dic): recorrido guiado. Los textos viven en app.recorrido_paso (Catálogos → Recorrido guiado); los
+   nombres y figuras de los colores, en Colores de las marcas. El texto se arma con textContent: lo que se escriba en el
+   catálogo nunca se interpreta como HTML. #}
+<div id="rg-velo" class="rg-velo oculta" aria-hidden="true"></div>
+<div id="rg" class="rg oculta" role="dialog" aria-modal="false" aria-labelledby="rg-titulo">
+  <div class="rg-paso" id="rg-paso"></div>
+  <h3 id="rg-titulo"></h3>
+  <div id="rg-texto" class="rg-texto"></div>
+  <div class="rg-botones">
+    <button type="button" class="sec mini" id="rg-ant">Anterior</button>
+    <button type="button" class="mini" id="rg-sig">Siguiente</button>
+    <button type="button" class="sec mini" id="rg-cerrar">Cerrar</button>
+  </div>
+</div>
+<style>
+.rg-velo{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:900}
+.rg{position:fixed;z-index:902;max-width:420px;width:calc(100vw - 24px);background:#fff;border:1px solid var(--borde,#cbd5e1);
+    border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.25);padding:14px 16px;font-size:15px;line-height:1.45}
+.rg h3{margin:2px 0 6px;font-size:17px}
+.rg-paso{font-size:12.5px;color:var(--tenue,#475569)}
+.rg-texto .fig{vertical-align:middle;margin-right:3px}
+.rg-texto .rg-chip{display:inline-flex;align-items:center;gap:3px;font-weight:600;white-space:nowrap}
+.rg-botones{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.rg-botones button{min-height:40px}
+.rg-foco{position:relative;z-index:901;outline:3px solid #0f766e;outline-offset:3px;border-radius:6px;background:#fff}
+.rg.oculta,.rg-velo.oculta{display:none}
+@media (max-width:640px){.rg{left:12px!important;right:12px;bottom:12px;top:auto!important;width:auto;max-width:none}}
+</style>
+<script>
+const recorrido=(function(){
+  const PASOS={{ recorrido.pasos|tojson }}, VERSION={{ recorrido.version|tojson }}, SOLO={{ 'true' if recorrido.solo else 'false' }};
+  const MARCAS={{ marcas_js|tojson }};
+  const CLAVE='avicola.recorrido.cotejo.'+{{ u.usuario_id|tojson }};
+  // «Dónde se detiene» (catálogo) → lugar de la pantalla. Si no existe en esta hoja, el paso va al centro.
+  // Cada lugar es una lista que se prueba en orden: el primero que exista y se vea.
+  const LUGAR={faltan:['#dato-faltan'], colores:['.leyenda-marcas'], casilla:['td.duda','.nota-bloque.duda'],
+               foto:['#btnfoto','.barra-cotejo button[disabled]'], historia:['#ayuda-historia'],
+               firma:['#candado','#ciego','#dictamen']};
+  const caja=document.getElementById('rg'), velo=document.getElementById('rg-velo');
+  let i=0, foco=null;
+  function chip(k){
+    const s=document.createElement('span'); s.className='rg-chip';
+    if(k==='firma'){ s.innerHTML='<span class="globito" style="font-size:13px"><svg aria-hidden="true"><use href="#i-candado"/></svg></span>'; }
+    else { const f=document.createElement('span'); f.className='fig m-'+k; f.setAttribute('aria-hidden','true');
+           f.textContent=(MARCAS[k]&&MARCAS[k].simbolo)||''; s.appendChild(f);
+           s.appendChild(document.createTextNode((MARCAS[k]&&MARCAS[k].nombre)||k)); }
+    return s;
+  }
+  function arma(texto, dest){
+    dest.textContent='';
+    // {lectura} {papel} {rango} {firma} → la figura y el nombre del catálogo de colores; **así** → negritas.
+    texto.split(/(\{(?:lectura|papel|rango|firma)\}|\*\*[^*]+\*\*)/).forEach(t=>{
+      if(!t) return;
+      const m=t.match(/^\{(lectura|papel|rango|firma)\}$/);
+      if(m){ dest.appendChild(chip(m[1])); return; }
+      if(t.startsWith('**')&&t.endsWith('**')&&t.length>4){ const b=document.createElement('b'); b.textContent=t.slice(2,-2); dest.appendChild(b); return; }
+      dest.appendChild(document.createTextNode(t));
+    });
+  }
+  function lugar(p){
+    for(const sel of (LUGAR[p.donde]||[])){
+      try{ for(const el of document.querySelectorAll(sel)){ if(el.offsetParent!==null) return el; } }catch(e){}
+    }
+    return null;
+  }
+  function quitaFoco(){ if(foco){ foco.classList.remove('rg-foco'); foco=null; } }
+  function pinta(){
+    const p=PASOS[i]; quitaFoco();
+    document.getElementById('rg-paso').textContent='Paso '+(i+1)+' de '+PASOS.length;
+    document.getElementById('rg-titulo').textContent=p.titulo;
+    arma(p.texto, document.getElementById('rg-texto'));
+    document.getElementById('rg-ant').disabled=(i===0);
+    document.getElementById('rg-sig').textContent=(i===PASOS.length-1)?'Terminar':'Siguiente';
+    caja.dataset.donde=p.donde;
+    const el=lugar(p);
+    caja.style.left=''; caja.style.top='';
+    if(el){
+      foco=el; el.classList.add('rg-foco'); el.scrollIntoView({block:'center', behavior:'auto'});
+      const r=el.getBoundingClientRect(), h=caja.offsetHeight||220, w=caja.offsetWidth||420;
+      let top=r.bottom+12; if(top+h>window.innerHeight-8) top=Math.max(8, r.top-h-12);
+      caja.style.top=top+'px'; caja.style.left=Math.max(12, Math.min(r.left, window.innerWidth-w-12))+'px';
+      caja.dataset.lugar='si';
+    } else {
+      caja.style.top=Math.max(12,(window.innerHeight-(caja.offsetHeight||220))/2)+'px';
+      caja.style.left=Math.max(12,(window.innerWidth-(caja.offsetWidth||420))/2)+'px';
+      caja.dataset.lugar='no';
+    }
+  }
+  function abrir(n){ i=n||0; velo.classList.remove('oculta'); caja.classList.remove('oculta'); pinta(); document.getElementById('rg-sig').focus(); }
+  function cerrar(){ quitaFoco(); velo.classList.add('oculta'); caja.classList.add('oculta');
+    try{ localStorage.setItem(CLAVE, VERSION); }catch(e){}
+    const b=document.getElementById('btnrecorrido'); if(b) b.focus(); }
+  document.getElementById('rg-ant').onclick=()=>{ if(i>0){ i--; pinta(); } };
+  document.getElementById('rg-sig').onclick=()=>{ if(i<PASOS.length-1){ i++; pinta(); } else cerrar(); };
+  document.getElementById('rg-cerrar').onclick=cerrar;
+  velo.onclick=cerrar;
+  document.addEventListener('keydown', e=>{
+    if(caja.classList.contains('oculta')) return;
+    if(e.key==='Escape'){ e.preventDefault(); cerrar(); }
+    else if(e.key==='ArrowRight'){ document.getElementById('rg-sig').click(); }
+    else if(e.key==='ArrowLeft'){ document.getElementById('rg-ant').click(); }
+  });
+  // Se abre solo la primera vez (o si cambiaron los textos), o con ?recorrido=1 en la dirección.
+  let visto=null; try{ visto=localStorage.getItem(CLAVE); }catch(e){}
+  const pide=new URLSearchParams(location.search).has('recorrido');
+  if(pide || (SOLO && visto!==VERSION)) window.addEventListener('load', ()=>abrir(0));
+  return {abrir, cerrar};
+})();
+</script>
+{% endif %}
 {% endblock %}

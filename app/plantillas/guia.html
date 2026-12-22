@@ -55,12 +55,19 @@ Pulsa <b>Cotejar</b> en el día que toca.</li>
 <li>Pulsa <b>«Cotejar el siguiente»</b>. Se abre la grilla que leyó el modelo y, en una ventana
 emergente que puedes mover y agrandar, la foto de la hoja (<b>«Ver la foto»</b> o Alt+F la abre y la cierra;
 «Otra ventana» la manda a otro monitor).</li>
-<li>Las celdas con un punto son las dudas: rojo, un error o una celda ilegible; ámbar, un aviso. Pasa el mouse
-o párate en la celda y te dice <b>qué pasa y qué hacer</b>. <b>«Ir a la siguiente duda»</b> (Alt+D) te lleva de
-una a otra sin buscarlas.</li>
-<li>Corrige sobre la grilla lo que esté mal y guarda (Ctrl+Enter). Cada corrección queda registrada con tu
-nombre y con el valor anterior, y las marcas se van en cuanto cuadra.</li>
+{% macro chip(k) %}<span style="white-space:nowrap"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span> <b>{{ marcas_cat[k].nombre }}</b></span>{% endmacro %}
+<li>Las casillas marcadas son las dudas, y su color dice de dónde vienen: {{ chip('lectura') }} (la máquina no está
+segura de lo que leyó), {{ chip('papel') }} (la hoja no cuadra consigo misma) o {{ chip('rango') }} (cuadra, pero se sale
+de lo posible o de lo normal). Pasa el mouse o párate en la casilla y te dice <b>qué se midió, contra qué y qué
+hacer</b>. <b>«Ir a la siguiente duda»</b> (Alt+D) te lleva de una a otra sin buscarlas. El botón <b>«¿Cómo se
+usa?»</b> de la hoja lo recorre paso a paso.</li>
+<li>Si la foto dice otra cosa, corrige la casilla y guarda (Ctrl+Enter): la marca se cierra sola y quedan el valor de
+antes y el de después, con tu nombre. Si el número está bien, ciérrala en el mismo globo con su causa («¿Por qué queda
+así?»). Doble clic en una casilla (o Alt+H) muestra su historia completa.</li>
 <li>Cuando el reporte esté bien, da <b>«Doy OK»</b>. Te lleva solo al siguiente.</li>
+<li>Antes de firmar, el sistema te pide escribir unas casillas al azar mirando la foto, sin ver la lectura
+(<b>cotejo a ciegas</b>). Con marcas {{ chip('lectura') }} o {{ chip('papel') }} abiertas no deja firmar y dice cuáles
+faltan.</li>
 <li>Con todo cotejado, vuelve al día y pulsa <b>«Cerrar el día y firmar»</b>. Elige quién firma
 como responsable si no eres tú. Si tu usuario no está ligado a ninguna persona del catálogo, el
 sistema te pide elegirla antes de firmar.</li>
@@ -69,11 +76,12 @@ sistema te pide elegirla antes de firmar.</li>
 Un hueco se corrige después; un número inventado se firma sin que nadie lo note.</p></div>
 
 <h2>Las {{ reglas|length }} revisiones, en lenguaje llano</h2>
-<div class="tabla"><table><thead><tr><th>Código</th><th>Qué revisa</th><th>Nivel</th>
+<div class="tabla"><table><thead><tr><th>Código</th><th>Qué revisa</th><th>Color</th><th>Nivel</th>
 <th>Bloque</th></tr></thead><tbody>
 {% for r in reglas %}<tr>
 <td><code>{{ r.codigo }}</code></td>
 <td><b>{{ r.nombre }}</b><div class="ayuda">{{ r.descripcion }}</div></td>
+<td>{% if r.origen and marcas_cat.get(r.origen) %}{{ chip(r.origen) }}{% else %}<span class="ayuda">—</span>{% endif %}</td>
 <td>{% if r.nivel=='error' %}<span class="eti er">error</span>
     {% elif r.nivel=='warn' %}<span class="eti wa">aviso</span>
     {% else %}<span class="eti gr">{{ r.nivel }}</span>{% endif %}
