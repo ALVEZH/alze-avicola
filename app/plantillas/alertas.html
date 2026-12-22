@@ -24,16 +24,26 @@ El general se pone en <a href="/configuracion">Configuración → Alertas</a>.</
 {% endif %}
 
 <p class="ayuda">No molestar de <b>{{ desde }}</b> a <b>{{ hasta }}</b>{% if silencio %} —
-<b>ahora mismo estamos en esa franja</b>, así que lo que se dispare se guarda pero no se manda{% endif %}.
+<b>ahora mismo estamos en esa franja</b>, así que lo que se dispare espera y sale cuando termine{% endif %}.
 La tarea <a href="/tareas">Revisar alertas</a> {% if tarea and tarea.activa %}está encendida y{% else %}está <b>apagada</b>; cuando se encienda,{% endif %}
 pasa cada hora: cada alerta se evalúa a partir de su hora, los días que diga, y no se repite mientras la condición no cambie.</p>
 
 {% if previa %}
 <div class="tarjeta" id="previa" style="border-left:4px solid #a3174f">
   <h3 style="margin-top:0">Así saldría «{{ previa.alerta.nombre }}» para el {{ previa.hoy.strftime('%d/%m/%Y') }}</h3>
-  <p class="ayuda">Vista previa: no se guardó ni se mandó nada. Destinatario(s): {% if previa.destinos %}<code>{{ previa.destinos|join(', ') }}</code>{% else %}<b>ninguno configurado</b>{% endif %}.</p>
-  {% for m in previa.mensajes %}<pre style="white-space:pre-wrap;font-size:13px;background:#f3f4f6;padding:10px;border-radius:6px">{{ m }}</pre>{% endfor %}
-  {% if not previa.mensajes %}<p class="ayuda">Con los datos de ese día esta alerta <b>no se dispara</b>: no hay nada que avisar.</p>{% endif %}
+  <p class="ayuda">Vista previa: no se guardó ni se mandó nada. Lo de abajo lo decide la <b>misma</b> revisión que el
+  envío: si dice que sale, sale; si dice que no, no.
+  {% if not previa.alerta.activa %}<b>Esta alerta está apagada</b>: mientras no se encienda, no sale.{% elif not previa.toca %}A esta hora todavía no le toca{% if previa.alerta.hora %} (a partir de las {{ previa.alerta.hora }}){% endif %}.{% endif %}</p>
+  {% for d in previa.decisiones %}
+  <p style="margin:8px 0 4px">
+    {% if d.accion == 'mandar' %}<span class="eti ok">saldría</span> a <code>{{ d.mandar_a|join(', ') }}</code>
+    {% elif d.accion == 'espera' %}<span class="eti gr">en espera</span> {{ d.motivo }}
+    {% else %}<span class="eti gr">no sale</span> {{ d.motivo }}{% if d.accion == 'anotar' %} (se anota abajo, en «Lo que se ha avisado»){% endif %}{% endif %}
+    {% for x, m in d.rechazados %}<br><span class="ayuda">A <code>{{ x }}</code> no se le escribe: {{ m }}.</span>{% endfor %}
+  </p>
+  <pre style="white-space:pre-wrap;font-size:13px;background:#f3f4f6;padding:10px;border-radius:6px">{{ d.mensaje }}</pre>
+  {% endfor %}
+  {% if not previa.decisiones %}<p class="ayuda">Con los datos de ese día esta alerta <b>no se dispara</b>: no hay nada que avisar.</p>{% endif %}
 </div>
 {% endif %}
 
@@ -64,10 +74,12 @@ pasa cada hora: cada alerta se evalúa a partir de su hora, los días que diga, 
         </div></div>
     </div>
     <div class="campo"><label>Destinatarios (uno o varios, separados por coma; vacío = el general)</label>
-      <input name="destinos" value="{{ a.destinos or a.destino or '' }}" placeholder="5212221234567 o el jid del grupo"></div>
+      <input name="destinos" value="{{ a.destinos or a.destino or '' }}" placeholder="5212221234567">
+      <div class="ayuda">Números de WhatsApp con la clave del país (52 1 y los diez dígitos). Un grupo sólo si está en
+      «Grupos permitidos» de Configuración → Alertas; el grupo de las granjas, nunca.</div></div>
     <div class="campo"><label>Texto del mensaje (vacío = el que trae la regla)</label>
       <textarea name="plantilla" rows="4" style="width:100%;font-family:inherit">{{ a.plantilla or '' }}</textarea>
-      <div class="ayuda">Marcadores entre llaves que la regla rellena: <code>{fecha}</code>, <code>{detalle}</code>, <code>{secciones}</code>, <code>{n}</code>, <code>{usd}</code>… Un marcador que la regla no traiga se queda escrito tal cual. Al pie se agrega la firma de Configuración → Alertas.</div></div>
+      <div class="ayuda">{% if marcadores.get(a.alerta_id) %}Marcadores de esta alerta: {% for mk in marcadores[a.alerta_id] %}<code>{{ '{' ~ mk ~ '}' }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}Marcadores entre llaves que la regla rellena: <code>{fecha}</code>, <code>{detalle}</code>, <code>{secciones}</code>, <code>{n}</code>, <code>{usd}</code>…{% endif %} Un marcador que la regla no traiga se queda escrito tal cual. Al pie se agrega la firma de Configuración → Alertas.</div></div>
     <button class="sec">Guardar</button>
   </form>
   <form method="post" action="/alertas/{{ a.alerta_id }}/redactar" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">

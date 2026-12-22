@@ -317,6 +317,135 @@ def _hojas_sin_cotejar(cx, alerta, hoy):
                          "\n\nSe cotejan en Dudas.")}]
 
 
+# ============================================================ resúmenes de la mañana
+# Plan de alertas, fase 5 (22-dic-2026). Los dos dicen lo mismo que la pantalla porque usan su mismo cálculo: el de la
+# bandeja (main._hojas_de_bandeja) y el del panel de patrones (las mismas condiciones que el número del menú).
+# Ninguno nombra a una persona: dicen qué se midió y dónde, no quién.
+def _principal():
+    """
+    El módulo de la aplicación, para usar su cálculo y no uno parecido. En el sitio ya está cargado como «app.main»;
+    en el planificador, que es otro proceso y no trae el ambiente del sitio, se carga aquí con el mismo DSN.
+    """
+    import sys
+    m = sys.modules.get("app.main") or sys.modules.get("main")
+    if m is None:
+        os.environ.setdefault("AVICOLA_DB_DSN", DSN)
+        import main as m
+    return m
+
+
+def _liga(cx, ruta):
+    """La dirección completa para tocarla desde el celular (alertas.url_base); sin base, la ruta sola."""
+    base = (config(cx, "alertas.url_base", "") or "").strip().rstrip("/")
+    return f"{base}{ruta}" if base else ruta
+
+
+def _resumen_cotejo(cx, alerta, hoy):
+    """
+    Para quien coteja: las hojas de los últimos N días (umbral; 7 si está vacío) que esperan firma, por sección y con
+    lo que falta para firmar; las secciones que ayer no mandaron hoja; y cuántas de otras fechas siguen pendientes.
+    No se dice nada si no hay nada pendiente: un aviso de «todo bien» diario enseña a no leerlo.
+    """
+    import marcas
+    m = _principal()
+    try:
+        dias = max(1, min(60, int(float(alerta.get("umbral") or 7))))
+    except ValueError:
+        dias = 7
+    desde, hasta, ayer = hoy - timedelta(days=dias), hoy - timedelta(days=1), hoy - timedelta(days=1)
+    filas = m._hojas_de_bandeja(desde, hasta, None, estricto=True)
+    cat, _ = m._catalogo_marcas()
+    pend = [f for f in filas if f["pendiente"]]
+    secciones = _secciones(cx)
+    con = {r["unidad_id"] for r in cx.execute(
+        "SELECT DISTINCT unidad_id FROM alze.reporte WHERE fecha = %s AND estado <> 'rechazado'", (ayer,)).fetchall()}
+    sin = [s["unidad_id"] for s in secciones if s["unidad_id"] not in con]
+    otras = m._pendientes_fuera_de(desde, hasta, None) or {}
+    anteriores = int(otras.get("n") or 0)
+    if not pend and not sin and not anteriores:
+        return []
+    por_sec = {}
+    for f in pend:
+        s = por_sec.setdefault(f["unidad_id"], {"hojas": 0, "listas": 0,
+                                                "cuenta": {k: 0 for k in marcas.EN_CASILLA}})
+        s["hojas"] += 1
+        s["listas"] += 0 if f["faltan"] else 1
+        for k in marcas.EN_CASILLA:
+            s["cuenta"][k] += int(f["cuenta"].get(k, 0) or 0)
+    orden = {s["unidad_id"]: i for i, s in enumerate(secciones)}
+    lineas = []
+    for uid in sorted(por_sec, key=lambda x: (orden.get(x, 999), x)):
+        s = por_sec[uid]
+        partes = [f"{s['hojas']} hoja(s)"]
+        falta = marcas.texto_faltan(s["cuenta"], cat)
+        if falta:
+            partes.append(falta)
+        if s["listas"]:
+            partes.append(f"{s['listas']} lista(s) para firmar")
+        lineas.append(f"· *{uid}*: " + " · ".join(partes))
+    rango = f"Del {desde:%d/%m} al {hasta:%d/%m}"
+    cabeza = (f"{rango}: *{len(pend)} hoja(s)* esperan firma." if pend
+              else f"{rango}: todas las hojas están firmadas.")
+    detalle = cabeza + ("\n" + "\n".join(lineas) if lineas else "")
+    # «Todavía no llega», no «no mandaron»: de las hojas del último mes, 48 de 216 llegaron al día siguiente o después
+    # (medido el 21-dic-2026); a las 8 de la mañana puede faltar una que sí se mandó.
+    sin_hoja = (f"Hoja de ayer ({ayer:%d/%m}) que todavía no llega: *{', '.join(sin)}* ({len(sin)} de {len(secciones)})."
+                if sin else f"Ya llegó la hoja de ayer ({ayer:%d/%m}) de las {len(secciones)} secciones.")
+    ant = (f"Además, {anteriores} hoja(s) de otras fechas siguen pendientes." if anteriores else "")
+    liga = _liga(cx, f"/validacion?desde={desde:%Y-%m-%d}&hasta={hasta:%Y-%m-%d}")
+    datos = {"fecha": f"{hoy:%d/%m/%Y}", "desde": f"{desde:%d/%m}", "hasta": f"{hasta:%d/%m}", "dias": dias,
+             "n": len(pend), "detalle": detalle, "sin_hoja": sin_hoja, "anteriores": ant, "liga": liga}
+    cuerpo = "\n\n".join(x for x in (detalle, sin_hoja, ant) if x)
+    return [{"huella": f"cotejo|{hoy}", "datos": datos,
+             "mensaje": f"📝 *Hojas por firmar · {datos['fecha']}*\n\n{cuerpo}\n\nSe cotejan y firman en: {liga}"}]
+
+
+def _resumen_direccion(cx, alerta, hoy):
+    """
+    Para Dirección: los patrones nuevos de las secciones encendidas —las mismas condiciones que el número del menú del
+    panel—, con su medida y sin nombres; y la bitácora verificada con su última huella, que así queda cada mañana
+    fuera de la base (TODO W51: borrar los últimos renglones no lo ve la cadena sola). Sale todos los días que toque,
+    aunque no haya patrones nuevos, porque la huella es lo que se guarda afuera.
+    """
+    import bitacora
+    ultimo = cx.execute("""SELECT max(momento) m FROM app.alerta_enviada
+                           WHERE alerta_id = %s AND NOT simulada AND entregada""",
+                        (alerta["alerta_id"],)).fetchone()["m"]
+    corte = ultimo or (datetime.now(timezone.utc) - timedelta(days=1))
+    abiertos = cx.execute("""
+        SELECT h.unidad_id, r.corto, h.texto, h.primera_vez FROM app.patron_hallazgo h
+        JOIN app.patron_seccion s ON s.unidad_id = h.unidad_id AND s.codigo = h.codigo AND s.encendida
+        JOIN app.patron_regla r ON r.codigo = h.codigo
+        WHERE h.vigente AND h.revisado_en IS NULL
+        ORDER BY h.primera_vez DESC, h.unidad_id""").fetchall()
+    encendidas = cx.execute("SELECT count(*) n FROM app.patron_seccion WHERE encendida").fetchone()["n"]
+    nuevos = [h for h in abiertos if h["primera_vez"] > corte]
+    tope = 15
+    if not encendidas:
+        patrones = "Los patrones siguen en sombra: todavía no hay ninguna sección encendida en el panel."
+    elif nuevos:
+        lineas = [f"· *{h['unidad_id']} · {h['corto']}*: {h['texto']}" for h in nuevos[:tope]]
+        if len(nuevos) > tope:
+            lineas.append(f"· … y {len(nuevos) - tope} más en el panel")
+        patrones = f"*Patrones nuevos: {len(nuevos)}*\n" + "\n".join(lineas)
+    else:
+        patrones = "Sin patrones nuevos desde el último resumen."
+    if encendidas and len(abiertos) > len(nuevos):
+        patrones += f"\n{len(abiertos)} patrón(es) esperan revisión en total."
+    v = bitacora.verificar(cx)
+    if v["integra"]:
+        bit = (f"*Bitácora:* íntegra · {v['renglones']:,} renglones hasta el #{v['ultimo']}\n"
+               f"Última huella: {v['huella'] or '—'}")
+    else:
+        bit = f"⚠️ *Bitácora:* {v['mensaje']}.\nÚltima huella sana: {v['huella'] or '—'}"
+    liga = _liga(cx, "/patrones")
+    datos = {"fecha": f"{hoy:%d/%m/%Y}", "n": len(nuevos), "abiertos": len(abiertos), "patrones": patrones,
+             "bitacora": bit, "huella": v["huella"] or "", "liga": liga}
+    return [{"huella": f"direccion|{hoy}", "datos": datos,
+             "mensaje": (f"📊 *Resumen para Dirección · {datos['fecha']}*\n\n{patrones}\nSe revisan en: {liga}"
+                         f"\n\n{bit}")}]
+
+
 REGLAS = {
     "unidad_sin_reportar": _unidad_sin_reportar,
     "mortalidad_alta": _mortalidad_alta,
@@ -328,6 +457,14 @@ REGLAS = {
     "caida_produccion": _caida_produccion,
     "gasto_lectura": _gasto_lectura,
     "hojas_sin_cotejar": _hojas_sin_cotejar,
+    "resumen_cotejo": _resumen_cotejo,
+    "resumen_direccion": _resumen_direccion,
+}
+
+# Los marcadores que trae cada regla nueva, para que la pantalla los diga junto al texto editable.
+MARCADORES = {
+    "resumen_cotejo": ("fecha", "desde", "hasta", "dias", "n", "detalle", "sin_hoja", "anteriores", "liga"),
+    "resumen_direccion": ("fecha", "n", "abiertos", "patrones", "bitacora", "huella", "liga"),
 }
 
 LETRAS_DIA = "LMXJVSD"
@@ -373,18 +510,121 @@ def destinos_de(alerta, general):
     return [d.strip() for d in txt.split(",") if d.strip()]
 
 
+# ============================================== a quién sí: la misma revisión al guardar, al previsualizar y al mandar
+def revisar_destino(d, grupo_granjas="", grupos_permitidos=()):
+    """
+    None si a ese destino se le puede escribir; si no, por qué. Lo que protege a alguien de recibir un mensaje
+    equivocado falla cerrado: un grupo sólo si está en «Grupos permitidos», y el grupo de las granjas nunca (RN-08:
+    las alertas no salen al grupo donde las granjas mandan sus fotos).
+    """
+    d = (d or "").strip()
+    if grupo_granjas and d == grupo_granjas.strip():
+        return "es el grupo de las granjas: ahí no salen alertas"
+    if d.endswith("@g.us"):
+        return None if d in grupos_permitidos else "es un grupo que no está en «Grupos permitidos» (Configuración → Alertas)"
+    num = d[:-len("@s.whatsapp.net")] if d.endswith("@s.whatsapp.net") else d
+    if num.isdigit() and 10 <= len(num) <= 15:
+        return None
+    return "no es un número de WhatsApp (de 10 a 15 dígitos, con la clave del país)"
+
+
+def simulando(cx, forzar_envio=False):
+    """Sólo el valor explícito «false» manda de verdad; vacío, mal escrito o ilegible deja la simulación."""
+    return str(config(cx, "alertas.solo_simular", "true") or "true").strip().lower() != "false" and not forzar_envio
+
+
+def contexto(cx, forzar_envio=False):
+    """Todo lo que decide si un mensaje sale, leído una vez. Lo usan la vista previa y el envío por igual."""
+    try:
+        reintentos = max(1, int(_num(cx, "alertas.reintentos", 3)))
+    except (TypeError, ValueError):
+        reintentos = 3
+    return {"ahora": _ahora(cx), "solo_simular": simulando(cx, forzar_envio), "silencio": en_silencio(cx),
+            "general": config(cx, "alertas.destino"), "pie": config(cx, "alertas.pie", "") or "",
+            "grupo_granjas": config(cx, "evolution.grupo_jid", "") or "",
+            "grupos_permitidos": [g.strip() for g in (config(cx, "alertas.grupos_permitidos", "") or "").split(",")
+                                  if g.strip()],
+            "reintentos": reintentos}
+
+
+def destinos_rechazados(cx, texto):
+    """[(destino, por qué)] de lo que no se puede guardar como destinatario. Vacío = todo bien."""
+    k = contexto(cx)
+    malos = []
+    for d in (texto or "").split(","):
+        d = d.strip()
+        if d:
+            motivo = revisar_destino(d, k["grupo_granjas"], k["grupos_permitidos"])
+            if motivo:
+                malos.append((d, motivo))
+    return malos
+
+
+def decidir(cx, alerta, caso, k):
+    """
+    Qué pasa con un caso: «mandar» (a quién), «anotar» (simulación o sin destinatario: se guarda una vez y no sale),
+    «espera» (horario de silencio: no se guarda y sale cuando termine), «repetida» o «agotada» (falló demasiadas veces).
+    Es la MISMA función para «Ver cómo saldría» y para el envío: la vista previa no puede enseñar una cosa y mandar
+    otra (pasó en otro proyecto el 15-dic-2026: la vista previa no aplicaba el mismo filtro que el envío).
+    """
+    mensaje = redactar(alerta, caso, k["pie"])
+    validos, rechazados = [], []
+    for d in destinos_de(alerta, k["general"]):
+        motivo = revisar_destino(d, k["grupo_granjas"], k["grupos_permitidos"])
+        (rechazados.append((d, motivo)) if motivo else validos.append(d))
+    r = {"huella": caso["huella"], "mensaje": mensaje, "destinos": validos, "rechazados": rechazados,
+         "mandar_a": [], "accion": "mandar", "motivo": None}
+    if k["solo_simular"]:
+        r.update(accion="anotar", motivo="modo simulación")
+    elif k["silencio"]:
+        r.update(accion="espera", motivo="horario de silencio: sale cuando termine")
+        return r
+    elif not validos:
+        r.update(accion="anotar", motivo="sin destinatario válido" if rechazados else "sin destinatario")
+    if r["accion"] == "anotar":
+        ya = cx.execute("""SELECT 1 FROM app.alerta_enviada WHERE alerta_id=%s AND huella=%s
+                             AND momento > now() - interval '7 days' LIMIT 1""",
+                        (alerta["alerta_id"], caso["huella"])).fetchone()
+        if ya:
+            r.update(accion="repetida", motivo="ya se anotó esta misma condición")
+        return r
+    # De verdad: a cada destinatario que todavía no la recibió y no ha fallado demasiadas veces. Una simulada no
+    # cuenta como avisada: al apagar la simulación, lo que sólo se anotó sí sale.
+    estado = {f["destino"]: f for f in cx.execute(
+        """SELECT destino, bool_or(entregada AND NOT simulada) ok,
+                  count(*) FILTER (WHERE NOT simulada AND NOT entregada) fallas
+           FROM app.alerta_enviada WHERE alerta_id=%s AND huella=%s AND momento > now() - interval '7 days'
+           GROUP BY destino""", (alerta["alerta_id"], caso["huella"])).fetchall()}
+    agotados = []
+    for d in validos:
+        f = estado.get(d)
+        if f and f["ok"]:
+            continue
+        if f and f["fallas"] >= k["reintentos"]:
+            agotados.append(d)
+            continue
+        r["mandar_a"].append(d)
+    if not r["mandar_a"]:
+        if agotados:
+            r.update(accion="agotada", motivo=f"falló {k['reintentos']} veces con {', '.join(agotados)}; revisa el bot")
+        else:
+            r.update(accion="repetida", motivo="ya se avisó")
+    return r
+
+
 def vista_previa(alerta_id, hoy=None):
-    """Redacta lo que mandaría la alerta para ese día, sin guardar ni mandar nada."""
+    """Redacta lo que mandaría la alerta para ese día y dice si saldría y a quién, sin guardar ni mandar nada."""
     with _cx() as cx:
         alerta = cx.execute("SELECT * FROM app.alerta WHERE alerta_id=%s", (alerta_id,)).fetchone()
         regla = REGLAS.get(alerta_id)
         if not alerta or not regla:
             return None
-        hoy = hoy or _ahora(cx).date()
-        pie = config(cx, "alertas.pie", "") or ""
-        casos = regla(cx, alerta, hoy)
-        return {"alerta": alerta, "hoy": hoy, "destinos": destinos_de(alerta, config(cx, "alertas.destino")),
-                "mensajes": [redactar(alerta, c, pie) for c in casos]}
+        k = contexto(cx)
+        hoy = hoy or k["ahora"].date()
+        decisiones = [decidir(cx, alerta, c, k) for c in regla(cx, alerta, hoy)]
+        return {"alerta": alerta, "hoy": hoy, "destinos": destinos_de(alerta, k["general"]),
+                "mensajes": [d["mensaje"] for d in decisiones], "decisiones": decisiones,
+                "toca": toca(alerta, k["ahora"])}
 
 
 # ==================================================================== envío
@@ -424,68 +664,58 @@ def mandar(cx, destino, mensaje):
 
 def revisar(hoy=None, forzar_envio=False):
     """
-    Evalúa las alertas encendidas y manda lo que corresponda.
+    Evalúa las alertas encendidas y manda lo que corresponda, con la misma decisión que la vista previa.
     Devuelve un resumen para la bitácora de la tarea.
     """
-    resultado = {"evaluadas": 0, "disparadas": 0, "enviadas": 0, "simuladas": 0,
-                 "repetidas": 0, "fuera_de_horario": 0, "detalle": []}
+    resultado = {"evaluadas": 0, "disparadas": 0, "enviadas": 0, "simuladas": 0, "repetidas": 0,
+                 "fuera_de_horario": 0, "en_silencio": 0, "fallidas": 0, "detalle": []}
     with _cx() as cx:
-        ahora = _ahora(cx)
-        hoy = hoy or ahora.date()
-        solo_simular = (config(cx, "alertas.solo_simular", "true") == "true") and not forzar_envio
-        destino_gral = config(cx, "alertas.destino")
-        pie = config(cx, "alertas.pie", "") or ""
-        silencio = en_silencio(cx)
-
-        for alerta in cx.execute("SELECT * FROM app.alerta WHERE activa ORDER BY orden"):
+        k = contexto(cx, forzar_envio)
+        hoy = hoy or k["ahora"].date()
+        for alerta in cx.execute("SELECT * FROM app.alerta WHERE activa ORDER BY orden").fetchall():
             regla = REGLAS.get(alerta["alerta_id"])
             if not regla:
                 continue
-            if not toca(alerta, ahora):
+            if not toca(alerta, k["ahora"]):
                 resultado["fuera_de_horario"] += 1
                 continue
             resultado["evaluadas"] += 1
             try:
                 casos = regla(cx, alerta, hoy)
             except Exception as exc:
-                resultado["detalle"].append(
-                    {"alerta": alerta["alerta_id"], "error": str(exc)[:200]})
+                resultado["detalle"].append({"alerta": alerta["alerta_id"], "error": str(exc)[:200]})
                 continue
 
             for caso in casos:
                 resultado["disparadas"] += 1
-                ya = cx.execute("""SELECT 1 FROM app.alerta_enviada
-                                   WHERE alerta_id=%s AND huella=%s
-                                     AND momento > now() - interval '7 days'
-                                   LIMIT 1""",
-                                (alerta["alerta_id"], caso["huella"])).fetchone()
-                if ya:
+                d = decidir(cx, alerta, caso, k)
+                if d["accion"] == "repetida":
                     resultado["repetidas"] += 1
                     continue
-
-                mensaje = redactar(alerta, caso, pie)
-                destinos = destinos_de(alerta, destino_gral)
-                if solo_simular or silencio or not destinos:
-                    motivo = ("modo simulación" if solo_simular else
-                              "horario de silencio" if silencio else "sin destinatario")
+                if d["accion"] == "espera":
+                    resultado["en_silencio"] += 1
+                    resultado["detalle"].append({"alerta": alerta["alerta_id"], "espera": d["motivo"]})
+                    continue
+                if d["accion"] == "agotada":
+                    resultado["detalle"].append({"alerta": alerta["alerta_id"], "agotada": d["motivo"]})
+                    continue
+                if d["accion"] == "anotar":
+                    nota = "; ".join(f"{x} {m}" for x, m in d["rechazados"])
                     cx.execute("""INSERT INTO app.alerta_enviada
                         (alerta_id,huella,destino,mensaje,simulada,entregada,respuesta)
                         VALUES (%s,%s,%s,%s,TRUE,FALSE,%s)""",
-                        (alerta["alerta_id"], caso["huella"], ", ".join(destinos) or None, mensaje,
-                         f"No se mandó: {motivo}"))
+                        (alerta["alerta_id"], d["huella"], ", ".join(d["destinos"]) or None, d["mensaje"],
+                         f"No se mandó: {d['motivo']}" + (f" ({nota})" if nota else "")))
                     resultado["simuladas"] += 1
-                    resultado["detalle"].append({"alerta": alerta["alerta_id"],
-                                                 "simulada": motivo})
+                    resultado["detalle"].append({"alerta": alerta["alerta_id"], "simulada": d["motivo"]})
                     continue
-
-                for destino in destinos:
-                    entregada, respuesta = mandar(cx, destino, mensaje)
+                for destino in d["mandar_a"]:
+                    entregada, respuesta = mandar(cx, destino, d["mensaje"])
                     cx.execute("""INSERT INTO app.alerta_enviada
                         (alerta_id,huella,destino,mensaje,simulada,entregada,respuesta)
                         VALUES (%s,%s,%s,%s,FALSE,%s,%s)""",
-                        (alerta["alerta_id"], caso["huella"], destino, mensaje,
-                         entregada, respuesta))
-                    resultado["enviadas"] += 1 if entregada else 0
+                        (alerta["alerta_id"], d["huella"], destino, d["mensaje"], entregada, respuesta))
+                    resultado["enviadas" if entregada else "fallidas"] += 1
                     resultado["detalle"].append({"alerta": alerta["alerta_id"], "destino": destino,
                                                  "entregada": entregada, "respuesta": respuesta})
     return resultado

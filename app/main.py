@@ -1422,18 +1422,13 @@ def _marcas_de_hojas(filas, estricto=False):
             f["cuenta"], f["faltan"] = dict(vacio["cuenta"]), 0
 
 
-@app.get("/validacion", response_class=HTMLResponse)
-def cola_validacion(request: Request, semana: str = None, desde: str = None, hasta: str = None,
-                    todo: str = "", u=Depends(requiere("reportes.ver"))):
+def _hojas_de_bandeja(desde, hasta, unidad=None, estricto=False):
     """
-    Las dudas de la semana (desde el 9-nov-2026). Antes era una cola plana con
-    todas las hojas de la historia; ahora trabaja con el mismo rango que
-    /semana, agrupada por día, y por omisión enseña sólo lo que falta: hojas
-    sin cotejar, con dudas abiertas o sin firmar. Lo pendiente de otras fechas
-    no se esconde: se cuenta y se liga, para que nada se quede atrás.
+    Las hojas de la bandeja entre dos fechas, cada una con lo que falta para firmar («faltan», «cuenta») y si sigue
+    pendiente. La usan la bandeja y el resumen de la mañana para quien coteja (alertas.py, fase 5 del plan de
+    alertas): una sola consulta y un solo conteo, para que el mensaje y la pantalla no puedan decir cosas distintas.
+    estricto=True para el mensaje: si no se puede contar lo que falta, no sale un número inventado (falla cerrada).
     """
-    r = _rango(semana, desde, hasta)
-    ver_todo = todo == "1"
     filas = todos("""
         SELECT r.reporte_id, r.unidad_id, un.nombre unidad, r.fecha, r.estado,
                r.n_casetas_leidas, r.cotejado_en, r.cotejado_por,
@@ -1448,10 +1443,38 @@ def cola_validacion(request: Request, semana: str = None, desde: str = None, has
         GROUP BY r.reporte_id, r.unidad_id, un.nombre, r.fecha, r.estado,
                  r.n_casetas_leidas, r.cotejado_en, r.cotejado_por
         ORDER BY r.fecha, (r.estado='validado'), errores DESC, r.unidad_id
-    """, (r["desde"], r["hasta"], ambito(u), ambito(u)))
-    _marcas_de_hojas(filas)
+    """, (desde, hasta, unidad, unidad))
+    _marcas_de_hojas(filas, estricto=estricto)
     for f in filas:
         f["pendiente"] = bool(f["estado"] != "validado" or f["faltan"])
+    return filas
+
+
+def _pendientes_fuera_de(desde, hasta, unidad=None):
+    """Lo pendiente de otras fechas: se cuenta y se liga, para que nada se quede atrás (bandeja y resumen)."""
+    return uno("""
+        SELECT count(*) n, min(r.fecha) desde, max(r.fecha) hasta FROM alze.reporte r
+        WHERE r.fecha NOT BETWEEN %s AND %s
+          AND (%s::text IS NULL OR r.unidad_id = %s::text)
+          AND (r.estado <> 'validado' OR EXISTS (
+                SELECT 1 FROM alze.validacion v WHERE v.reporte_id = r.reporte_id
+                  AND NOT v.resuelta AND v.nivel IN ('error','warn')))""",
+        (desde, hasta, unidad, unidad))
+
+
+@app.get("/validacion", response_class=HTMLResponse)
+def cola_validacion(request: Request, semana: str = None, desde: str = None, hasta: str = None,
+                    todo: str = "", u=Depends(requiere("reportes.ver"))):
+    """
+    Las dudas de la semana (desde el 9-nov-2026). Antes era una cola plana con
+    todas las hojas de la historia; ahora trabaja con el mismo rango que
+    /semana, agrupada por día, y por omisión enseña sólo lo que falta: hojas
+    sin cotejar, con dudas abiertas o sin firmar. Lo pendiente de otras fechas
+    no se esconde: se cuenta y se liga, para que nada se quede atrás.
+    """
+    r = _rango(semana, desde, hasta)
+    ver_todo = todo == "1"
+    filas = _hojas_de_bandeja(r["desde"], r["hasta"], ambito(u))
     por_dia = {x["fecha"]: x for x in todos(
         "SELECT * FROM alze.v_dia WHERE fecha BETWEEN %s AND %s", (r["desde"], r["hasta"]))}
     dias = []
@@ -1471,14 +1494,7 @@ def cola_validacion(request: Request, semana: str = None, desde: str = None, has
             "dudas": sum(x["faltan"] for x in del_dia),
             "cerrado": bool(d.get("cerrado")), "sin_leer": d.get("sin_leer", 0) or 0,
             "hoy": f == r["hoy"], "futuro": f > r["hoy"]})
-    otras = uno("""
-        SELECT count(*) n, min(r.fecha) desde, max(r.fecha) hasta FROM alze.reporte r
-        WHERE r.fecha NOT BETWEEN %s AND %s
-          AND (%s::text IS NULL OR r.unidad_id = %s::text)
-          AND (r.estado <> 'validado' OR EXISTS (
-                SELECT 1 FROM alze.validacion v WHERE v.reporte_id = r.reporte_id
-                  AND NOT v.resuelta AND v.nivel IN ('error','warn')))""",
-        (r["desde"], r["hasta"], ambito(u), ambito(u)))
+    otras = _pendientes_fuera_de(r["desde"], r["hasta"], ambito(u))
     tot = {"hojas": len(filas), "pendientes": sum(1 for x in filas if x["pendiente"]),
            "sin_cotejar": sum(1 for x in filas if not x["cotejado_en"]),
            "dudas": sum(x["faltan"] for x in filas),
@@ -4246,19 +4262,20 @@ def ver_alertas(request: Request, vista: str = None, fecha: str = None,
     import alertas as _al
     with cx() as c:
         silencio = _al.en_silencio(c)
-    # «Redactar ahora»: lo que mandaría una alerta para ese día, sin guardar
-    # ni mandar nada. Es la forma de ver una alerta antes de encenderla.
+        solo_simular = _al.simulando(c)
+    # «Redactar ahora»: lo que mandaría una alerta para ese día, sin guardar ni mandar nada, y si saldría y a quién,
+    # con la misma decisión que el envío. Es la forma de ver una alerta antes de encenderla.
     previa = _al.vista_previa(vista, _fecha_o_none(fecha)) if vista else None
     return plantillas.TemplateResponse(request, "alertas.html", ctx(
         request, u, previa=previa, ayer=_hoy_local() - _td(days=1), letras=list(_al.LETRAS_DIA),
         nombres_dia={"L": "lun", "M": "mar", "X": "mié", "J": "jue", "V": "vie", "S": "sáb", "D": "dom"},
-        pie=config("alertas.pie", ""),
+        pie=config("alertas.pie", ""), marcadores=_al.MARCADORES,
         alertas=todos("SELECT * FROM app.alerta ORDER BY orden"),
         enviadas=todos("""SELECT e.*, a.nombre FROM app.alerta_enviada e
                           JOIN app.alerta a ON a.alerta_id = e.alerta_id
                           ORDER BY e.momento DESC LIMIT 60"""),
         destino=config("alertas.destino"),
-        solo_simular=(config("alertas.solo_simular", "true") == "true"),
+        solo_simular=solo_simular,
         silencio=silencio,
         desde=config("alertas.silencio_desde", "21:00"),
         hasta=config("alertas.silencio_hasta", "06:00"),
@@ -4269,6 +4286,31 @@ def ver_alertas(request: Request, vista: str = None, fecha: str = None,
                          count(*) FILTER (WHERE NOT simulada AND NOT entregada) fallidas
                        FROM app.alerta_enviada WHERE momento > now() - interval '30 days'"""),
         puede_editar="alertas.editar" in u["permisos"]))
+
+
+# Va ANTES de /alertas/{alerta_id}: declarada después, «revisar» se tomaba por el nombre de una alerta y el botón
+# «Evaluar las alertas encendidas ahora» contestaba «Esa alerta no existe» (visto el 22-dic-2026, fase 5).
+@app.post("/alertas/revisar")
+async def revisar_alertas(request: Request, u=Depends(requiere("alertas.editar"))):
+    """
+    Evalúa ahora. Respeta el modo simulación: si está encendido, redacta pero
+    no manda. Es la forma de ver qué saldría sin molestar a nadie.
+    """
+    import alertas as _al
+    r = _al.revisar()
+    auditar(u, "alertas_revisar", "alerta", None, despues=r, ip=ip_de(request))
+    partes = [f"{r['evaluadas']} evaluadas", f"{r['disparadas']} disparadas"]
+    if r["enviadas"]:
+        partes.append(f"{r['enviadas']} enviadas")
+    if r["fallidas"]:
+        partes.append(f"{r['fallidas']} no se pudieron entregar")
+    if r["simuladas"]:
+        partes.append(f"{r['simuladas']} simuladas (no se mandaron)")
+    if r["en_silencio"]:
+        partes.append(f"{r['en_silencio']} esperan a que termine el horario de silencio")
+    if r["repetidas"]:
+        partes.append(f"{r['repetidas']} ya avisadas antes")
+    return RedirectResponse(f"/alertas?msg={' · '.join(partes)}.", 303)
 
 
 @app.post("/alertas/{alerta_id}")
@@ -4291,6 +4333,13 @@ async def guardar_alerta(alerta_id: str, request: Request,
         except ValueError:
             return RedirectResponse(f"/alertas?msg=La hora «{hora}» no es válida: usa HH:MM.", 303)
     import alertas as _al
+    # A quién se le escribe se revisa al guardar con la misma regla que al mandar: un número mal escrito o el grupo de
+    # las granjas no se guardan (y si llegaran a estar, al mandar se saltan igual).
+    with cx() as c:
+        malos = _al.destinos_rechazados(c, destino)
+    if malos:
+        d0, motivo = malos[0]
+        return RedirectResponse(f"/alertas?msg=No se guardó «{a['nombre']}»: «{d0}» {motivo}.", 303)
     dias = [x for x in d.getlist("dias") if x in _al.LETRAS_DIA]
     dias_txt = ",".join(x for x in _al.LETRAS_DIA if x in dias) if dias else "L,M,X,J,V,S,D"
     plantilla = (d.get("plantilla") or "").strip() or None
@@ -4302,8 +4351,11 @@ async def guardar_alerta(alerta_id: str, request: Request,
                    "dias": a.get("dias"), "destinos": a.get("destinos")},
             despues={"activa": activa, "umbral": umbral, "hora": hora, "dias": dias_txt,
                      "destinos": destino, "plantilla": bool(plantilla)}, ip=ip_de(request))
-    return RedirectResponse(f"/alertas?msg=«{a['nombre']}» "
-                            f"{'encendida' if activa else 'apagada'}.", 303)
+    msg = f"«{a['nombre']}» {'encendida' if activa else 'apagada'}."
+    tarea = uno("SELECT activa FROM app.tarea WHERE tarea_id='revisar_alertas'")
+    if activa and not (tarea and tarea["activa"]):
+        msg += " Ojo: la tarea «Revisar alertas» está apagada; mientras no se encienda en Tareas, no sale sola."
+    return RedirectResponse(f"/alertas?msg={msg}", 303)
 
 
 @app.post("/alertas/{alerta_id}/redactar")
@@ -4315,25 +4367,6 @@ async def redactar_alerta(alerta_id: str, request: Request, u=Depends(requiere("
         raise HTTPException(404, detail="Esa alerta no existe.")
     fecha = _fecha_o_none((d.get("fecha") or "").strip())
     return RedirectResponse(f"/alertas?vista={alerta_id}&fecha={fecha or ''}#previa", 303)
-
-
-@app.post("/alertas/revisar")
-async def revisar_alertas(request: Request, u=Depends(requiere("alertas.editar"))):
-    """
-    Evalúa ahora. Respeta el modo simulación: si está encendido, redacta pero
-    no manda. Es la forma de ver qué saldría sin molestar a nadie.
-    """
-    import alertas as _al
-    r = _al.revisar()
-    auditar(u, "alertas_revisar", "alerta", None, despues=r, ip=ip_de(request))
-    partes = [f"{r['evaluadas']} evaluadas", f"{r['disparadas']} disparadas"]
-    if r["enviadas"]:
-        partes.append(f"{r['enviadas']} enviadas")
-    if r["simuladas"]:
-        partes.append(f"{r['simuladas']} simuladas (no se mandaron)")
-    if r["repetidas"]:
-        partes.append(f"{r['repetidas']} ya avisadas antes")
-    return RedirectResponse(f"/alertas?msg={' · '.join(partes)}.", 303)
 
 
 # ===================================================================== D2
