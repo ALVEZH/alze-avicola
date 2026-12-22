@@ -3,6 +3,7 @@
 # + pruebas de las fases 1 a 6.
 #   correr_f26.sh [sabotaje]
 #   sabotaje: ninguno | textos_fijos | html_crudo | version_fija | guia_vieja | regla_sin_color | consulta_edita
+#             | vista_abierta | historia_abierta | tarea_abierta | permiso_vacio
 set -uo pipefail
 D=/root/avicola-cambio-20261222-f26; S=${1:-ninguno}; E=/opt/avicola-ensayo/app
 PY=/opt/avicola/venv/bin/python
@@ -29,6 +30,10 @@ case $S in
   guia_vieja) sab $E/plantillas/guia.html '<li>Las casillas marcadas son las dudas, y su color dice de dónde vienen:' '<li>Las celdas con un punto son las dudas: rojo, un error o una celda ilegible; ámbar, un aviso. Su color:' ;;
   regla_sin_color) sab $E/plantillas/guia.html '{% if r.origen and marcas_cat.get(r.origen) %}' '{% if false %}' ;;
   consulta_edita) sab $E/main.py '"orden": "pantalla, orden", "permiso_ver": "validaciones.ver", "permiso_editar": "validaciones.editar",' '"orden": "pantalla, orden", "permiso_ver": "validaciones.ver", "permiso_editar": "validaciones.ver",' ;;
+  vista_abierta) sab $E/main.py '    if vista and not _permite(u, uno(' '    if False and not _permite(u, uno(' ;;
+  historia_abierta) sab $E/main.py '        if not _permite(u, e):' '        if False:' ;;
+  tarea_abierta) sab $E/main.py '    if not _permite(u, t):' '    if False:' ;;
+  permiso_vacio) sudo -u postgres psql -d dbavicola_ensayo -XAtqc "UPDATE app.alerta SET permiso=NULL; UPDATE app.tarea SET permiso=NULL" ; echo "SABOTAJE aplicado en la base" ;;
   *) echo "sabotaje desconocido"; exit 2 ;;
 esac
 if [ "$S" != ninguno ]; then
@@ -43,8 +48,9 @@ echo "--- pruebas (sabotaje: $S)"
 if [ "$S" = ninguno ]; then
   $PY -m pytest -q -rfs -p no:cacheprovider pruebas/test_recorrido_ensayo.py pruebas/test_resumenes_ensayo.py \
       pruebas/test_patrones_reglas.py pruebas/test_patrones_ensayo.py pruebas/test_causas_y_candado.py \
-      pruebas/test_colores_por_origen.py pruebas/test_candado_de_firma.py pruebas/test_bitacora_y_ciego.py 2>&1 | tail -30
+      pruebas/test_colores_por_origen.py pruebas/test_candado_de_firma.py pruebas/test_bitacora_y_ciego.py \
+      pruebas/test_vigilancia_ensayo.py 2>&1 | tail -30
 else
-  $PY -m pytest -q -rf -p no:cacheprovider pruebas/test_recorrido_ensayo.py 2>&1 \
+  $PY -m pytest -q -rf -p no:cacheprovider pruebas/test_recorrido_ensayo.py pruebas/test_vigilancia_ensayo.py 2>&1 \
       | grep -E "^FAILED|passed|failed|error" | cut -c1-220 | tail -12
 fi

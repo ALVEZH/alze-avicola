@@ -9,11 +9,17 @@
 --      Catálogos → Colores de las marcas: los colores tienen una sola fuente.
 --   2. app.configuracion ayuda.recorrido_solo: si el recorrido se abre solo la primera vez que cada persona entra al
 --      cotejo (y otra vez cuando alguien cambia sus textos). Con «no», sólo se abre con el botón.
+--   3. app.alerta.permiso y app.tarea.permiso: el permiso que pide cada una además del de su pantalla (vacío = basta el
+--      de la pantalla). El resumen de Dirección pide patrones.ver; medir los patrones y verificar la bitácora piden
+--      patrones.configurar. Lo que vigila al cotejo no lo lee ni lo maneja quien coteja (prueba como usuario, 21-dic).
+--      El código anterior lee estas tablas con SELECT *: una columna de más no le cambia nada. Se aplica ANTES de
+--      publicar el código nuevo.
 --
 -- Se corre como postgres (la tabla queda de avicola, como las demás). Idempotente: la segunda corrida no cambia nada
 -- (los INSERT llevan ON CONFLICT DO NOTHING).
 --
 -- Reversa (en este orden):
+--   ALTER TABLE app.alerta DROP COLUMN IF EXISTS permiso; ALTER TABLE app.tarea DROP COLUMN IF EXISTS permiso;
 --   DELETE FROM app.configuracion WHERE clave='ayuda.recorrido_solo';
 --   DROP TABLE IF EXISTS app.recorrido_paso;
 --   El código anterior no lee ninguna de las dos; el código nuevo sin la tabla no ofrece el botón y la hoja sigue igual.
@@ -46,7 +52,8 @@ INSERT INTO app.recorrido_paso (pantalla, orden, donde, titulo, texto) VALUES
   '{lectura}: la máquina no está segura de lo que leyó; se resuelve mirando la foto y no cuenta contra nadie. '
   '{papel}: las lecturas coinciden, pero la hoja no cuadra consigo misma (un renglón contra su total, la existencia '
   'contra la de ayer). {rango}: cuadra, pero el número se sale de lo posible o de lo normal; se confirma con la foto '
-  'y no detiene la firma. Una casilla lleva un solo color: el primero de esta lista.'),
+  'y no detiene la firma. Una casilla lleva un solo color: el primero de esta lista. En gris, «No se pudo comprobar»: '
+  'faltó el dato con qué comparar (por ejemplo, la hoja del día anterior); no detiene la firma.'),
  ('cotejo', 4, 'casilla', 'Resolver una casilla marcada',
   'Párate en la casilla (o pasa el mouse): dice qué se midió, contra qué y qué hacer. Si la foto dice otra cosa, '
   'escribe el número y guarda: la marca se cierra sola y quedan el valor de antes y el de después. Si el número está '
@@ -72,8 +79,19 @@ VALUES
   'el botón', 'true', 'true', 'booleano', 'operador', FALSE, 90)
 ON CONFLICT (clave) DO NOTHING;
 
+ALTER TABLE app.alerta ADD COLUMN IF NOT EXISTS permiso text;
+ALTER TABLE app.tarea  ADD COLUMN IF NOT EXISTS permiso text;
+COMMENT ON COLUMN app.alerta.permiso IS 'Permiso que pide esta alerta además de alertas.ver/editar para leer su vista previa y sus envíos y para configurarla. Vacío = basta el de la pantalla.';
+COMMENT ON COLUMN app.tarea.permiso IS 'Permiso que pide esta tarea además de config.editar / sistema.ejecutar para cambiar su horario o correrla. Vacío = basta el de la pantalla.';
+UPDATE app.alerta SET permiso = 'patrones.ver'
+ WHERE alerta_id = 'resumen_direccion' AND permiso IS NULL;
+UPDATE app.tarea SET permiso = 'patrones.configurar'
+ WHERE tarea_id IN ('medir_patrones', 'verificar_bitacora') AND permiso IS NULL;
+
 COMMIT;
 
 -- Comprobación
+SELECT 'alerta' AS de, alerta_id AS id, permiso FROM app.alerta WHERE permiso IS NOT NULL
+UNION ALL SELECT 'tarea', tarea_id, permiso FROM app.tarea WHERE permiso IS NOT NULL ORDER BY 1, 2;
 SELECT pantalla, count(*) AS pasos, count(*) FILTER (WHERE activo) AS activos FROM app.recorrido_paso GROUP BY 1;
 SELECT clave, coalesce(valor, valor_default) FROM app.configuracion WHERE clave = 'ayuda.recorrido_solo';

@@ -58,7 +58,8 @@ emergente que puedes mover y agrandar, la foto de la hoja (<b>«Ver la foto»</b
 {% macro chip(k) %}<span style="white-space:nowrap"><span class="fig m-{{ k }}" aria-hidden="true">{{ marcas_cat[k].simbolo }}</span> <b>{{ marcas_cat[k].nombre }}</b></span>{% endmacro %}
 <li>Las casillas marcadas son las dudas, y su color dice de dónde vienen: {{ chip('lectura') }} (la máquina no está
 segura de lo que leyó), {{ chip('papel') }} (la hoja no cuadra consigo misma) o {{ chip('rango') }} (cuadra, pero se sale
-de lo posible o de lo normal). Pasa el mouse o párate en la casilla y te dice <b>qué se midió, contra qué y qué
+de lo posible o de lo normal). En gris, <b>«No se pudo comprobar»</b>: faltó el dato con qué comparar (por
+ejemplo, la hoja del día anterior) y no detiene la firma. Pasa el mouse o párate en la casilla y te dice <b>qué se midió, contra qué y qué
 hacer</b>. <b>«Ir a la siguiente duda»</b> (Alt+D) te lleva de una a otra sin buscarlas. El botón <b>«¿Cómo se
 usa?»</b> de la hoja lo recorre paso a paso.</li>
 <li>Si la foto dice otra cosa, corrige la casilla y guarda (Ctrl+Enter): la marca se cierra sola y quedan el valor de
