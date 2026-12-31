@@ -107,14 +107,23 @@ class _Resultado:
 
 
 class BaseFalsa:
-    """Lo único que V14 le pregunta a la base: el parámetro, las correcciones de la hoja y sus renglones."""
+    """
+    Lo único que V14 le pregunta a la base: los parámetros, qué modelo leyó la hoja (F29), las correcciones de la hoja
+    y sus renglones.
+    """
 
-    def __init__(self, renglones, regla="suma_de_tipos", corregidos=()):
+    def __init__(self, renglones, regla="suma_de_tipos", corregidos=(), lector="claude-opus-5-6",
+                 lista="claude-opus-5-6"):
         self.renglones, self.regla, self.corregidos = renglones, regla, corregidos
+        self.cfg = {"normalizacion.piezas_si_no_cuadra": regla, "normalizacion.suma_solo_con_lector": lista}
+        self.lector = lector
 
     def execute(self, sql, params=None):
         if "app.configuracion" in sql:
-            return _Resultado([{"v": self.regla}])
+            v = self.cfg.get((params or (None,))[0])
+            return _Resultado([] if v is None else [{"v": v}])
+        if "alze.interpretacion" in sql:
+            return _Resultado([] if self.lector is None else [{"modelo": self.lector}])
         if "alze.correccion" in sql:
             return _Resultado([{"fila": str(f)} for f in self.corregidos])
         if "alze.raw_produccion" in sql:
@@ -141,10 +150,27 @@ def test_v14_marca_la_caseta_que_no_cuadra_en_su_total_y_dice_que_cuenta():
     assert "cuenta la suma de los tipos" in v["mensaje"], v["mensaje"]
 
 
-def test_v14_dice_que_cuenta_el_total_si_el_parametro_lo_dice():
+def test_v14_no_marca_donde_cuenta_el_total_escrito():
+    """F29 (31-dic-2026): la marca acompaña a la suma. Antes decía «cuenta el TOTAL escrito» y marcaba igual."""
     m = motor(BaseFalsa([CASETA_MAL], regla="total_escrito"))
     m.v14_tipos_contra_total("26-12-30-S99")
-    assert "cuenta el TOTAL escrito" in m.resultados[0]["mensaje"]
+    assert m.resultados == [], f"Con «total_escrito» no hay suma que mirar: {m.resultados}"
+
+
+@pytest.mark.parametrize("lector, lista", [("claude-opus-5-5", "claude-opus-5-6"), (None, "claude-opus-5-6"),
+                                           ("claude-opus-5-6", ""), ("claude-opus-5-6", None)])
+def test_v14_y_la_suma_solo_en_las_hojas_del_lector_de_la_lista(lector, lista):
+    """F29: la suma sólo gana con el lector que la midió (543 -> 560 con 5.6; 515 -> 503 con 5.5)."""
+    base = BaseFalsa([CASETA_MAL], lector=lector, lista=lista)
+    assert normalizador.regla_de_la_hoja(base, "x") == "total_escrito", (lector, lista)
+    m = motor(base)
+    m.v14_tipos_contra_total("x")
+    assert m.resultados == [], f"lector {lector}, lista {lista!r}: no debía marcar {m.resultados}"
+
+
+def test_la_suma_vale_con_el_lector_de_la_lista_aunque_vengan_varios():
+    base = BaseFalsa([CASETA_MAL], lector="claude-opus-5-6", lista="claude-fable-5-2 | claude-opus-5-6")
+    assert normalizador.regla_de_la_hoja(base, "x") == "suma_de_tipos"
 
 
 def test_v14_no_marca_un_total_que_corrigio_una_persona():

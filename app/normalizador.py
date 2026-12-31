@@ -71,6 +71,27 @@ def cargar_marcas_nada(cx):
     return RAYAS
 
 
+# «a+b» en las piezas sueltas. En agosto (S03 y S04) «3+67» era 3 cajas y 67 piezas, y así se contó siempre. El
+# 30-dic-2026, en 151 casetas de octubre y noviembre con «a+b» en un tipo y la a de 10 o más («310+108», «300+120»),
+# el Excel de Control de Producción coincidió con a MÁS b piezas en 116 y con a CAJAS más b en ninguna; con la a
+# menor de 10 quedó 4 a 3 (7 casetas). En producción había 219 casillas así, 189 con la a de 10 o más: 300 cajas de
+# roto en una caseta inflaban el desglose por tipo. Desde qué número la a deja de ser cajas lo dice Configuración
+# (lectura.mas_a_es_cajas_si_menor_que). Sin el parámetro, o si no es un entero positivo, la a es cajas siempre: la
+# cuenta de antes. Lo carga cargar_notacion(); el validador usa esta misma cuenta (validador._pz), no una copia.
+MAS_CAJAS_MENOR_QUE = {"valor": None}
+
+
+def cargar_notacion(cx):
+    """Cómo se lee la notación del papel: los signos que valen «nada» y desde dónde la a de «a+b» ya no es cajas."""
+    cargar_marcas_nada(cx)
+    try:
+        v = int(str(config(cx, "lectura.mas_a_es_cajas_si_menor_que", "") or "").strip())
+        MAS_CAJAS_MENOR_QUE["valor"] = v if v > 0 else None
+    except ValueError:
+        MAS_CAJAS_MENOR_QUE["valor"] = None
+    return MAS_CAJAS_MENOR_QUE["valor"]
+
+
 def _celda(v):
     """
     Una raya en el papel es «nada», igual que la celda vacía. La hoja del
@@ -86,7 +107,9 @@ def _celda(v):
 
 def a_piezas(cajas, restos, por_caja):
     """
-    cajas + restos -> piezas. Acepta la notacion 'a+b' en restos.
+    cajas + restos -> piezas. Acepta la notacion 'a+b' en restos: la a es cajas
+    si es menor que lectura.mas_a_es_cajas_si_menor_que, y piezas si no (ver
+    MAS_CAJAS_MENOR_QUE, arriba).
 
     Una celda que no es número («L-234 CH-242», escrito así en una hoja de
     octubre, o el «?» de una celda ilegible) da None: no se sabe. Antes tronaba y
@@ -114,7 +137,9 @@ def _a_piezas(cajas, restos, por_caja):
     r = str(r)
     if "+" in r:
         a, b = r.split("+", 1)
-        return total + int(float(a)) * por_caja + int(float(b))
+        a = int(float(a))
+        tope = MAS_CAJAS_MENOR_QUE["valor"]
+        return total + (a * por_caja if tope is None or a < tope else a) + int(float(b))
     return total + int(float(r))
 
 
@@ -168,9 +193,34 @@ def a_decimal(v):
 # ------------------------------------------------- piezas de una caseta
 # Qué cuenta cuando el TOTAL escrito de una caseta no es la suma de sus tipos. Vive en Configuración
 # (normalizacion.piezas_si_no_cuadra). Sólo el valor exacto «suma_de_tipos» cambia el comportamiento: vacío, mal
-# escrito o sin sembrar deja el de siempre, el TOTAL escrito. La regla depende del lector: con claude-opus-5-5 la
-# suma EMPEORABA el resultado (497 contra 515 de 645 casetas, medido el 30-dic-2026), porque leía peor los tipos.
+# escrito o sin sembrar deja el de siempre, el TOTAL escrito. Y aun así la suma vale sólo para las hojas que leyó un
+# modelo de normalizacion.suma_solo_con_lector (regla_de_la_hoja, abajo): la regla depende del lector.
 REGLA_SUMA = "suma_de_tipos"
+REGLA_TOTAL = "total_escrito"
+
+
+def regla_de_la_hoja(cx, reporte_id):
+    """
+    Qué cuenta en ESTA hoja cuando los tipos de una caseta no suman su TOTAL: «suma_de_tipos» o «total_escrito».
+
+    Medido el 30-dic-2026 contra el Excel de Control de Producción (107 hojas, 645 casetas), con el código del sistema
+    (_AGENT/herramientas/medir_con_codigo.py): con lo que lee claude-opus-5-6 la suma sube las casetas exactas de 543
+    a 560 y las hojas de control de 97 a 99 de 99; con lo que leía claude-opus-5-5 las BAJA de 515 a 503. Y volver a
+    normalizar con la suma las 639 hojas guardadas (leídas por claude-opus-5 y 5-5) bajaba lo guardado de 632 a 592
+    casetas iguales al Excel: esos lectores leían bien el TOTAL y erraban un tipo por 2 o 6 piezas. Por eso la suma
+    vale sólo si la ÚLTIMA lectura de la hoja la hizo un modelo de normalizacion.suma_solo_con_lector (separados por
+    espacio o «|»). Lista vacía, hoja sin lectura registrada o leída por otro modelo: el TOTAL escrito, como siempre.
+    """
+    regla = str(config(cx, "normalizacion.piezas_si_no_cuadra", REGLA_TOTAL) or "").strip()
+    if regla != REGLA_SUMA:
+        return REGLA_TOTAL
+    lectores = set(str(config(cx, "normalizacion.suma_solo_con_lector", "") or "").replace("|", " ").split())
+    if not lectores:
+        return REGLA_TOTAL
+    ultima = cx.execute("""SELECT modelo FROM alze.interpretacion WHERE reporte_id = %s
+                           ORDER BY corrida_en DESC NULLS LAST, interpretacion_id DESC LIMIT 1""",
+                        (reporte_id,)).fetchone()
+    return REGLA_SUMA if ultima and ultima["modelo"] in lectores else REGLA_TOTAL
 
 
 def piezas_caseta(declarado, comp, regla, total_corregido=False):
@@ -279,7 +329,7 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
         res["existencia"] += 1
 
     # ---- produccion ----
-    regla_piezas = str(config(cx, "normalizacion.piezas_si_no_cuadra", "total_escrito") or "").strip()
+    regla_piezas = regla_de_la_hoja(cx, reporte_id)
     corregidos = totales_corregidos(cx, reporte_id)
     for f in cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s ORDER BY fila",
                         (reporte_id,)).fetchall():
@@ -431,7 +481,7 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
 
 def normalizar(reportes=None):
     with psycopg.connect(DSN, row_factory=dict_row, autocommit=True) as cx:
-        cargar_marcas_nada(cx)
+        cargar_notacion(cx)
         por_caja = int(config(cx, "huevo.piezas_por_caja", "360"))
         por_extra = int(config(cx, "huevo.piezas_por_caja_extra", "240"))
         if reportes is None:

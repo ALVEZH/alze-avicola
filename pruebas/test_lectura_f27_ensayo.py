@@ -82,9 +82,28 @@ def piezas_y_marcas(rep, f):
     return fila["piezas_total"], v14
 
 
-def poner(valor):
+LISTA = "normalizacion.suma_solo_con_lector"
+
+
+def poner(valor, clave=PARAM):
     with db() as cx:
-        cx.execute("UPDATE app.configuracion SET valor=%s WHERE clave=%s", (valor, PARAM))
+        cx.execute("UPDATE app.configuracion SET valor=%s WHERE clave=%s", (valor, clave))
+
+
+def leer(clave):
+    with db() as cx:
+        r = cx.execute("SELECT valor FROM app.configuracion WHERE clave=%s", (clave,)).fetchone()
+    return r["valor"] if r else None
+
+
+def lector_de(rep):
+    """El modelo de la última lectura de la hoja (F29: la suma sólo vale con el lector de la lista)."""
+    with db() as cx:
+        r = cx.execute("""SELECT modelo FROM alze.interpretacion WHERE reporte_id=%s
+                          ORDER BY corrida_en DESC NULLS LAST, interpretacion_id DESC LIMIT 1""", (rep,)).fetchone()
+    if not r:
+        pytest.skip(f"{rep} no tiene lectura registrada")
+    return r["modelo"]
 
 
 def test_el_parametro_y_la_regla_quedaron_sembrados():
@@ -98,39 +117,50 @@ def test_el_parametro_y_la_regla_quedaron_sembrados():
     assert r and r["activa"] and r["origen"] == "papel", r
 
 
-def test_en_una_hoja_real_cuenta_la_suma_y_la_caseta_queda_marcada():
+def test_en_una_hoja_real_cuenta_la_suma_solo_con_el_lector_de_la_lista():
     rep, f, (suma, total) = candidata(con_total_corregido=False)
-    with db() as cx:
-        antes = cx.execute("SELECT valor FROM app.configuracion WHERE clave=%s", (PARAM,)).fetchone()["valor"]
+    lector = lector_de(rep)
+    antes = leer(PARAM), leer(LISTA)
     try:
         poner("suma_de_tipos")
+        poner(lector, LISTA)
         piezas, v14 = piezas_y_marcas(rep, f)
         assert piezas == suma, f"{rep} caseta {f['etiqueta_caseta']}: debía contar la suma {suma:,}; contó {piezas:,}"
         assert v14 and v14[0]["nivel"] == "error", f"{rep} caseta {f['etiqueta_caseta']}: faltó la marca V14"
         assert (v14[0]["valor_esperado"], v14[0]["valor_hallado"]) == (str(suma), str(total))
         assert "cuenta la suma de los tipos" in v14[0]["mensaje"]
-        # el mismo papel con el parámetro en «total_escrito»: vuelve el TOTAL, y la marca sigue
+        # la misma hoja leída por un modelo que NO está en la lista: vuelve el TOTAL y no hay marca (F29)
+        poner("claude-de-otro-lector", LISTA)
+        piezas, v14 = piezas_y_marcas(rep, f)
+        assert piezas == total, (f"{rep} la leyó {lector}, que no está en la lista: debía volver el TOTAL {total:,};"
+                                 f" quedó {piezas:,}")
+        assert not v14, f"Sin suma no hay marca V14: {v14}"
+        # y con el parámetro en «total_escrito», aunque el lector esté en la lista: el TOTAL, sin marca
+        poner(lector, LISTA)
         poner("total_escrito")
         piezas, v14 = piezas_y_marcas(rep, f)
         assert piezas == total, f"Con «total_escrito» debía volver el TOTAL {total:,}; quedó {piezas:,}"
-        assert v14 and "cuenta el TOTAL escrito" in v14[0]["mensaje"]
+        assert not v14, f"Con «total_escrito» no hay marca V14: {v14}"
     finally:
-        poner(antes)
+        poner(antes[0])
+        poner(antes[1], LISTA)
         normalizador.normalizar([rep])
         validador.validar([rep])
 
 
 def test_un_total_corregido_por_una_persona_no_lo_pisa_la_suma():
     rep, f, (suma, total) = candidata(con_total_corregido=True)
-    with db() as cx:
-        antes = cx.execute("SELECT valor FROM app.configuracion WHERE clave=%s", (PARAM,)).fetchone()["valor"]
+    lector = lector_de(rep)
+    antes = leer(PARAM), leer(LISTA)
     try:
         poner("suma_de_tipos")
+        poner(lector, LISTA)
         piezas, v14 = piezas_y_marcas(rep, f)
         assert piezas == total, (f"{rep} caseta {f['etiqueta_caseta']}: el TOTAL corregido {total:,} es el que cuenta;"
                                  f" quedó {piezas:,}")
         assert not v14, f"Un TOTAL que ya corrigió una persona no se vuelve a marcar: {v14}"
     finally:
-        poner(antes)
+        poner(antes[0])
+        poner(antes[1], LISTA)
         normalizador.normalizar([rep])
         validador.validar([rep])
