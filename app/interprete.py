@@ -1168,6 +1168,33 @@ MAPA_BLOQUE = {
 }
 
 
+def reemplazar_dudas(cx, reporte_id, discrepancias):
+    """
+    Deja como dudas abiertas (R5) de la hoja exactamente las de ESTA lectura: una por celda en la que las dos lecturas no
+    coincidieron. Las abiertas de una lectura anterior se borran; las que una persona ya resolvió se quedan, porque son
+    su decisión y su historia.
+
+    F31 (30-dic-2026): antes sólo se insertaban. validar() conserva las R5 a propósito (no son suyas: las escribe la
+    lectura), así que al releer una hoja se juntaban las de la lectura vieja con las nuevas. La relectura de diciembre
+    dejó 963 R5 de más en 94 hojas (1,815 abiertas contra 852 dudas reales): el cotejo habría señalado celdas de una
+    lectura que ya no existe.
+    """
+    cx.execute("DELETE FROM alze.validacion WHERE reporte_id=%s AND regla='R5' AND NOT resuelta", (reporte_id,))
+    for d in discrepancias:
+        cx.execute("""INSERT INTO alze.validacion
+            (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado,
+             bloque,fila_etiqueta,campo)
+            VALUES (%s,'R5','warn',%s,%s,%s,%s,%s,%s,%s)""",
+            (reporte_id, f"{d.get('bloque')} · renglón {d.get('fila')}",
+             f"Las dos lecturas no coincidieron en «{d.get('campo')}»: "
+             + ("se conservó la primera" if d.get("campo") in NO_SON_DATO
+                else "se marcó ilegible («?»)"),
+             str(d.get("a"))[:80], str(d.get("b"))[:80],
+             # F17: la duda apunta a su celda; «(renglón completo)» es el renglón
+             d.get("bloque"), None if d.get("fila") is None else str(d.get("fila")),
+             None if d.get("campo") == "(renglón completo)" else d.get("campo")))
+
+
 def guardar(resultado: dict, procesado_por="interprete"):
     """Escribe la lectura como un reporte nuevo en la capa cruda."""
     if not resultado.get("ok") and not resultado.get("bloques"):
@@ -1313,19 +1340,7 @@ def guardar(resultado: dict, procesado_por="interprete"):
                          "uso": resultado.get("uso", {}),
                          "preparacion": resultado.get("preparacion", {})})))
 
-        for d in resultado.get("discrepancias", []):
-            cx.execute("""INSERT INTO alze.validacion
-                (reporte_id,regla,nivel,entidad,mensaje,valor_esperado,valor_hallado,
-                 bloque,fila_etiqueta,campo)
-                VALUES (%s,'R5','warn',%s,%s,%s,%s,%s,%s,%s)""",
-                (reporte_id, f"{d.get('bloque')} · renglón {d.get('fila')}",
-                 f"Las dos lecturas no coincidieron en «{d.get('campo')}»: "
-                 + ("se conservó la primera" if d.get("campo") in NO_SON_DATO
-                    else "se marcó ilegible («?»)"),
-                 str(d.get("a"))[:80], str(d.get("b"))[:80],
-                 # F17: la duda apunta a su celda; «(renglón completo)» es el renglón
-                 d.get("bloque"), None if d.get("fila") is None else str(d.get("fila")),
-                 None if d.get("campo") == "(renglón completo)" else d.get("campo")))
+        reemplazar_dudas(cx, reporte_id, resultado.get("discrepancias", []))
 
     return {"ok": True, "reporte_id": reporte_id,
             "discrepancias": len(resultado.get("discrepancias", []))}
