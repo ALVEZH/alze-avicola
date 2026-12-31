@@ -26,7 +26,7 @@ ILEGIBLE = "?"          # la misma marca que deja el intérprete
 # Los signos que valen «nada» son los del normalizador (lectura.marcas_nada): el mismo objeto,
 # no una copia. Con dos listas, el normalizador guardaba una casilla y el validador la
 # llamaba ilegible, o al revés (el «=» de la Sección 1, 20-dic-2026).
-from normalizador import RAYAS, cargar_marcas_nada  # noqa: E402
+from normalizador import RAYAS, a_piezas, cargar_marcas_nada, cargar_notacion  # noqa: E402
 
 
 def _limpia(v):
@@ -38,20 +38,10 @@ def _pz(cajas, restos, por_caja):
     """
     Cajas y restos a piezas. Vacío es cero. Lo ilegible («?») o lo que no es
     número da None: no se sabe, y una suma con un None no se puede comprobar.
+    Es la cuenta del normalizador, no una copia: hasta el 30-dic-2026 había dos, y
+    las dos leían «310+108» como 310 cajas (ver normalizador.MAS_CAJAS_MENOR_QUE).
     """
-    try:
-        t = 0
-        c, r = _limpia(cajas), _limpia(restos)
-        if c:
-            t += int(float(c)) * por_caja
-        if not r:
-            return t
-        if "+" in r:
-            a, b = r.split("+", 1)
-            return t + int(float(a)) * por_caja + int(float(b))
-        return t + int(float(r))
-    except ValueError:
-        return None
+    return a_piezas(cajas, restos, por_caja)
 
 
 def _declarado(cajas, restos, por_caja):
@@ -89,7 +79,7 @@ def _num(v):
 class Motor:
     def __init__(self, cx):
         self.cx = cx
-        cargar_marcas_nada(cx)
+        cargar_notacion(cx)
         self.reglas = {r["codigo"]: r for r in cx.execute(
             "SELECT * FROM app.regla_validacion WHERE activa ORDER BY orden").fetchall()}
         self.por_caja = int(self._cfg("huevo.piezas_por_caja", 360))
@@ -478,13 +468,18 @@ class Motor:
         Hasta el 30-dic-2026 nadie lo revisaba por caseta: V2 compara cada columna contra el renglón TOTAL y R4 mira
         el día entero, así que una caseta cuyo TOTAL no era la suma de sus tipos pasaba sin marca. Ese día, contra el
         Excel de Control de Producción (107 hojas, 645 casetas, lector claude-opus-5-6), donde no cuadraban y todo se
-        había leído, el Excel coincidió con la suma 35 veces y con el TOTAL escrito 4. Cuál de los dos cuenta lo
-        decide normalizacion.piezas_si_no_cuadra; esta marca está para que una persona lo vea en la foto, sea cual
-        sea el valor del parámetro.
+        había leído, el Excel coincidió con la suma 35 veces y con el TOTAL escrito 4.
+
+        La marca acompaña a la suma: sale sólo en las hojas donde la producción cuenta la suma en vez del TOTAL que
+        escribió la granja (normalizador.regla_de_la_hoja), para que una persona lo vea en la foto. Donde cuenta el
+        TOTAL escrito no se marca: la diferencia ya queda como «sin desglosar», como siempre, y marcar las 181 hojas
+        guardadas que no cuadran por 2 o 6 piezas (300 marcas, medido en el ensayo del 31-dic-2026) les habría
+        detenido la firma por una duda que el TOTAL ya resuelve.
         """
-        from normalizador import REGLA_SUMA, totales_corregidos
-        regla = str(self._cfg("normalizacion.piezas_si_no_cuadra", "total_escrito") or "").strip()
-        cuenta = "la suma de los tipos" if regla == REGLA_SUMA else "el TOTAL escrito"
+        from normalizador import REGLA_SUMA, regla_de_la_hoja, totales_corregidos
+        if regla_de_la_hoja(self.cx, rep) != REGLA_SUMA:
+            return
+        cuenta = "la suma de los tipos"
         filas = self.cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s ORDER BY fila",
                                 (rep,)).fetchall()
         casetas = [f for f in filas if (f["etiqueta_caseta"] or "").strip().upper() not in ("", "TOTAL")]
