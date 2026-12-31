@@ -364,6 +364,11 @@ class ClienteAnthropic:
                                "súbelo en Configuración → Interpretación (modelo.max_tokens).")
         if r.stop_reason == "refusal":
             raise RuntimeError("El modelo se negó a leer la foto (refusal).")
+        # claude-opus-5-6 (lector desde el 30-dic-2026) puede terminar sin ajustar la respuesta al esquema. Esa
+        # respuesta se descarta y se vuelve a pedir: _con_reintento lo trata como temporal. En la medición de ese
+        # día (cuatro corridas de 107 hojas con ese modelo) no pasó ni una vez; lo dice la documentación del modelo.
+        if r.stop_reason == "schema_enforcement_failed":
+            raise RuntimeError("schema_enforcement_failed: la respuesta no se ajustó al esquema; se vuelve a pedir")
         texto = next((b.text for b in r.content if b.type == "text"), "{}")
         return _sin_vacios(json.loads(texto)), uso
 
@@ -558,7 +563,8 @@ def _con_reintento(fn, intentos=REINTENTOS, espera=2.0):
         except Exception as exc:
             ultimo = exc
             temporal = any(p in str(exc).lower() for p in
-                           ("overloaded", "rate", "timeout", "connection", "529", "500", "503"))
+                           ("overloaded", "rate", "timeout", "connection", "529", "500", "503",
+                            "schema_enforcement_failed"))
             if not temporal or i == intentos - 1:
                 break
             time.sleep(espera * (2 ** i))

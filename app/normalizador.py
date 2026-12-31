@@ -7,11 +7,18 @@ Reglas confirmadas contra los reportes reales de S03 y S04:
   * En un campo de restos, la notacion "a+b" significa a cajas mas b piezas:
     "3+67" = 3*360 + 67 = 1147.
   * El TOTAL declarado de cada caseta suma EXACTO el renglon TOTAL del papel
-    (79,267 piezas en S03 del 05-ago). Por eso piezas_total sale del total
+    (79,267 piezas en S03 del 05-ago). Por eso piezas_total salía del total
     declarado y no de la suma de componentes.
-  * La diferencia entre componentes y total declarado NO es un error: es lo
-    que no se pudo leer del bloque derecho (YEMA/B1/EXTRA). Se guarda como
-    piezas_sin_desglosar para que se vea cuanto se esta perdiendo.
+  * En agosto la diferencia entre componentes y total declarado era lo que el
+    lector no alcanzaba a leer del bloque derecho (YEMA/B1/EXTRA), y se guarda
+    como piezas_sin_desglosar. Eso sigue valiendo cuando un tipo sale ilegible.
+    Cuando TODOS los tipos se leyeron y aun así no suman el TOTAL, ya no es
+    lectura que falte: el 30-dic-2026, con claude-opus-5-6, el Excel de Control
+    de Producción coincidió con la suma de los tipos 35 veces y con el TOTAL
+    escrito 4 (107 hojas, 645 casetas). Cuál cuenta lo dice el parámetro
+    normalizacion.piezas_si_no_cuadra (ver piezas_caseta), y la regla V14 marca
+    cada caseta así para mirarla contra la foto. Un TOTAL que una persona
+    corrigió manda siempre.
   * La edad "76.6" es semana 76 dia 6. El dia va de 0 a 6, nunca de 1 a 7.
   * Todo hecho nace 'provisional'. Solo la firma lo vuelve real.
 """
@@ -158,6 +165,47 @@ def a_decimal(v):
         return None
 
 
+# ------------------------------------------------- piezas de una caseta
+# Qué cuenta cuando el TOTAL escrito de una caseta no es la suma de sus tipos. Vive en Configuración
+# (normalizacion.piezas_si_no_cuadra). Sólo el valor exacto «suma_de_tipos» cambia el comportamiento: vacío, mal
+# escrito o sin sembrar deja el de siempre, el TOTAL escrito. La regla depende del lector: con claude-opus-5-5 la
+# suma EMPEORABA el resultado (497 contra 515 de 645 casetas, medido el 30-dic-2026), porque leía peor los tipos.
+REGLA_SUMA = "suma_de_tipos"
+
+
+def piezas_caseta(declarado, comp, regla, total_corregido=False):
+    """
+    (TOTAL escrito en piezas o None, {tipo: piezas o None}, regla, ¿una persona corrigió el TOTAL?)
+        -> (piezas_total, piezas_sin_desglosar)
+
+      * Sin TOTAL escrito: la suma de los tipos; con un tipo ilegible, None (no se sabe; W30, 21-dic-2026: la
+        suma parcial es un total más chico que el real).
+      * Con un tipo ilegible: manda el TOTAL, y no hay «sin desglosar» que medir.
+      * Todos los tipos leídos y la suma no da el TOTAL: con la regla «suma_de_tipos» cuenta la suma, salvo que una
+        persona haya corregido ese TOTAL. Las 292 casillas de TOTAL que se corrigieron con el Excel de Control de
+        Producción (13 y 28-nov-2026) son la cifra buena: si la suma de tipos (leída por la máquina) las pisara, se
+        perdería la corrección sin que nadie la deshiciera.
+    """
+    suma_comp = sum(v for v in comp.values() if v)
+    hay_ilegible = any(v is None for v in comp.values())
+    if declarado is None:
+        return (None if hay_ilegible else suma_comp), 0
+    if hay_ilegible:
+        return declarado, 0
+    if regla == REGLA_SUMA and declarado != suma_comp and not total_corregido:
+        return suma_comp, 0
+    return declarado, declarado - suma_comp
+
+
+def totales_corregidos(cx, reporte_id):
+    """Renglones (fila) de raw_produccion de esta hoja cuyo TOTAL corrigió una persona, con cualquier origen."""
+    filas = cx.execute("""
+        SELECT DISTINCT split_part(llave, '|', 2) AS fila FROM alze.correccion
+        WHERE tabla = 'alze.raw_produccion' AND llave LIKE %s AND campo IN ('total_cajas', 'total_restos')
+    """, (f"{reporte_id}|%",)).fetchall()
+    return {int(f["fila"]) for f in filas if str(f["fila"]).isdigit()}
+
+
 # ------------------------------------------------------------ resolver parvada
 def resolver_parvada(cx, unidad_id, etiqueta, fecha):
     """
@@ -231,6 +279,8 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
         res["existencia"] += 1
 
     # ---- produccion ----
+    regla_piezas = str(config(cx, "normalizacion.piezas_si_no_cuadra", "total_escrito") or "").strip()
+    corregidos = totales_corregidos(cx, reporte_id)
     for f in cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s ORDER BY fila",
                         (reporte_id,)).fetchall():
         etiqueta = etiqueta_caseta(f["etiqueta_caseta"])
@@ -252,13 +302,9 @@ def normalizar_reporte(cx, reporte_id, por_caja, por_caja_extra):
         # su % de postura en 0.07. Sin cajas, manda la suma de los tipos.
         declarado = (a_piezas(f["total_cajas"], f["total_restos"], por_caja)
                      if _celda(f["total_cajas"]) not in (None, "") else None)
-        suma_comp = sum(v for v in comp.values() if v)
-        # Un tipo ilegible («?», o texto que no es número) da None en a_piezas. Sin TOTAL escrito, la suma de los
-        # demás tipos NO es el total: es un total más chico que el real. Queda vacío (no se sabe), nunca en cero ni
-        # en la suma parcial (W30, 21-dic-2026). Con TOTAL escrito manda el TOTAL, como antes.
-        hay_ilegible = any(v is None for v in comp.values())
-        total = declarado if declarado is not None else (None if hay_ilegible else suma_comp)
-        sin_desglosar = (total - suma_comp) if (declarado is not None and not hay_ilegible) else 0
+        # Un tipo ilegible («?», o texto que no es número) da None en a_piezas. Qué cuenta en cada caso lo explica
+        # piezas_caseta, arriba: es la única fuente de esa regla.
+        total, sin_desglosar = piezas_caseta(declarado, comp, regla_piezas, f["fila"] in corregidos)
 
         aves_fin = aves.get(etiqueta)
         pct_calc = round(total / aves_fin * 100, 2) if (aves_fin and total) else None

@@ -61,6 +61,22 @@ def _declarado(cajas, restos, por_caja):
     return _pz(cajas, restos, por_caja)
 
 
+def tipos_contra_total(f, por_caja, por_extra):
+    """
+    Renglón crudo de producción -> (suma de sus tipos, TOTAL escrito) si se pueden comparar; None si no.
+    Igual que el normalizador: el TOTAL sólo cuenta si trae sus cajas, y con un tipo ilegible no hay qué comparar
+    (esa casilla ya lleva su propia marca de lectura).
+    """
+    if not _limpia(f.get("total_cajas")):
+        return None
+    dec = _pz(f.get("total_cajas"), f.get("total_restos"), por_caja)
+    piezas = [_pz(f.get(f"{t}_cajas"), f.get(f"{t}_restos"), por_extra if t == "extra" else por_caja)
+              for t in TIPOS]
+    if dec is None or any(v is None for v in piezas):
+        return None
+    return sum(piezas), dec
+
+
 def _num(v):
     if v in (None, ""):
         return None
@@ -454,6 +470,47 @@ class Motor:
         if casetas and not malas:
             self.anota("V13", "ok", "todas", "Cajas y restos verosímiles en todas las casetas")
 
+    # ------------------------------------------------------------------ V14
+    def v14_tipos_contra_total(self, rep):
+        """
+        Cada caseta: la suma de sus tipos contra el TOTAL que escribió la granja en ese renglón.
+
+        Hasta el 30-dic-2026 nadie lo revisaba por caseta: V2 compara cada columna contra el renglón TOTAL y R4 mira
+        el día entero, así que una caseta cuyo TOTAL no era la suma de sus tipos pasaba sin marca. Ese día, contra el
+        Excel de Control de Producción (107 hojas, 645 casetas, lector claude-opus-5-6), donde no cuadraban y todo se
+        había leído, el Excel coincidió con la suma 35 veces y con el TOTAL escrito 4. Cuál de los dos cuenta lo
+        decide normalizacion.piezas_si_no_cuadra; esta marca está para que una persona lo vea en la foto, sea cual
+        sea el valor del parámetro.
+        """
+        from normalizador import REGLA_SUMA, totales_corregidos
+        regla = str(self._cfg("normalizacion.piezas_si_no_cuadra", "total_escrito") or "").strip()
+        cuenta = "la suma de los tipos" if regla == REGLA_SUMA else "el TOTAL escrito"
+        filas = self.cx.execute("SELECT * FROM alze.raw_produccion WHERE reporte_id=%s ORDER BY fila",
+                                (rep,)).fetchall()
+        casetas = [f for f in filas if (f["etiqueta_caseta"] or "").strip().upper() not in ("", "TOTAL")]
+        # Un TOTAL que corrigió una persona (a mano o con el Excel de Control de Producción) ya no es lo que escribió
+        # la granja, y es el que cuenta: alguien ya miró esa caseta. No se le vuelve a marcar.
+        corregidos = totales_corregidos(self.cx, rep)
+        comparadas = malas = 0
+        for f in casetas:
+            if f["fila"] in corregidos:
+                continue
+            par = tipos_contra_total(f, self.por_caja, self.por_extra)
+            if par is None:
+                continue
+            comparadas += 1
+            suma, dec = par
+            if suma != dec:
+                malas += 1
+                self.anota("V14", "error", f"caseta {f['etiqueta_caseta']}",
+                           f"Los tipos de esta caseta suman {suma:,} piezas y su TOTAL escrito dice {dec:,}. "
+                           f"Para la producción cuenta {cuenta}. Mira la foto: si una casilla se leyó mal, "
+                           f"corrígela; si así lo escribió la granja, cierra la marca con esa causa",
+                           suma, dec, bloque="produccion", fila=f["etiqueta_caseta"], campo="total_cajas")
+        if comparadas and not malas:
+            self.anota("V14", "ok", "todas",
+                       f"En las {comparadas} casetas que se pueden comparar, los tipos suman su TOTAL")
+
     # ------------------------------------------------------------------ R4
     def r4_bloque_derecho(self, rep):
         f = self.cx.execute("""
@@ -498,7 +555,7 @@ ORDEN = [("V1", "v1_balance_aves"), ("V2", "v2_suma_contra_total"), ("V3", "v3_p
          ("V4", "v4_balance_silo"), ("V5", "v5_casetas_contra_silos"), ("V6", "v6_envases"),
          ("V7", "v7_arrastre"), ("V8", "v8_edad"), ("V8b", "v8b_nacimiento"),
          ("V9", "v9_capacidad"), ("V10", "v10_v11_coherencia"), ("V13", "v13_cajas_verosimiles"),
-         ("R4", "r4_bloque_derecho")]
+         ("V14", "v14_tipos_contra_total"), ("R4", "r4_bloque_derecho")]
 
 
 def validar(reportes=None):
