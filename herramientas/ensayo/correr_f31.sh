@@ -40,6 +40,17 @@ case $S in
   sql_borra_resueltas) cp $SQL /tmp/sql_f31_sab.sql; SQL=/tmp/sql_f31_sab.sql
      sab $SQL "WHERE v.regla = 'R5' AND NOT v.resuelta AND r.estado <> 'validado')" "WHERE v.regla = 'R5' AND r.estado <> 'validado')" ;;
 esac
+# Caso plantado: una R5 RESUELTA en una hoja sin firmar a la que no le sobra ninguna. Con los datos reales no hay hoja
+# que junte resueltas y sobrantes, y sin este caso un sql_f31 que contara las resueltas pasaba en verde (visto el 30-dic).
+q "WITH ultima AS (SELECT DISTINCT ON (reporte_id) reporte_id, discrepancias FROM alze.interpretacion
+     ORDER BY reporte_id, corrida_en DESC NULLS LAST, interpretacion_id DESC),
+   c AS (SELECT reporte_id, count(*) n FROM alze.validacion WHERE regla='R5' AND NOT resuelta GROUP BY 1)
+   INSERT INTO alze.validacion (reporte_id, regla, nivel, entidad, mensaje, resuelta)
+   SELECT u.reporte_id, 'R5', 'warn', 'PRUEBA-F31', 'R5 resuelta plantada por el ensayo', TRUE
+     FROM ultima u JOIN c USING (reporte_id) JOIN alze.reporte r USING (reporte_id)
+    WHERE r.estado <> 'validado' AND c.n = u.discrepancias AND u.discrepancias > 0
+    ORDER BY u.reporte_id LIMIT 1" >/dev/null
+echo "--- plantada: $(q "SELECT count(*) || ' R5 resuelta en ' || min(reporte_id) FROM alze.validacion WHERE entidad='PRUEBA-F31'")"
 s0=$(q "$SOBRAN"); a0=$(q "$ABIERTAS"); r0=$(q "$RESUELTAS"); f0=$(q "$FIRMADAS")
 echo "--- antes: R5 que sobran $s0 · abiertas $a0 · resueltas $r0 · marcas de firmadas $f0"
 echo "--- sql_f31, 1.a corrida"; sudo -u postgres psql -d dbavicola_ensayo -X -v ON_ERROR_STOP=1 -f - < $SQL 2>&1 | tr '\n' ' '; echo
