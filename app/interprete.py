@@ -62,6 +62,15 @@ def config(cx, clave, defecto=None):
     return r["v"] if r and r["v"] is not None else defecto
 
 
+def opciones_de_cache(cx):
+    """
+    (¿usar caché?, (precio de escritura, precio de lectura)) desde Configuración (F30). Sólo el valor «true» la
+    enciende: sin el parámetro, o con cualquier otro valor, se lee como antes de F30, sin caché.
+    """
+    cache = str(config(cx, "modelo.cache_prompt", "false") or "").strip().lower() == "true"
+    return cache, (config(cx, "modelo.precio_cache_escritura_usd_m"), config(cx, "modelo.precio_cache_lectura_usd_m"))
+
+
 def solo_suscripcion():
     """
     ¿Está puesto el candado de costo? Mientras lo esté, el sistema NO puede
@@ -322,7 +331,7 @@ class ClienteAnthropic:
     fuente = "llave"
 
     def __init__(self, api_key=None, modelo="claude-opus-5", esfuerzo="high",
-                 max_tokens=32000, precios=(4.0, 20.0)):
+                 max_tokens=32000, precios=(4.0, 20.0), cache=False, precios_cache=None):
         # Segunda barrera, a proposito. La primera es que `interpretar` no lo
         # elige; esta impide construirlo aunque alguien lo llame directo.
         if solo_suscripcion():
@@ -337,12 +346,29 @@ class ClienteAnthropic:
         self.max_tokens = int(max_tokens or 32000)
         # (entrada, salida) en USD por millón de fichas: vienen de Configuración, no del código.
         self.precios = tuple(float(x) for x in precios)
+        # Caché de prompt (F30, 30-dic-2026): de las 11 llamadas de una hoja, 10 mandan la MISMA foto con las mismas
+        # instrucciones de sistema; sin caché cada una la pagaba completa. Con la caché la primera la escribe y las
+        # demás la leen a una fracción del precio. No cambia lo que lee el modelo: reutiliza el cálculo de un prefijo
+        # idéntico, y cada respuesta se sigue generando por separado, así que las dos lecturas siguen siendo
+        # independientes para el careo. (escritura, lectura) en USD por millón vienen de Configuración; si faltan, se
+        # supone lo más caro de la tabla de la API (1.25 y 0.1 veces la entrada) para no contar de menos.
+        self.cache = bool(cache)
+        if precios_cache and all(x not in (None, "") for x in precios_cache):
+            self.precios_cache = tuple(float(x) for x in precios_cache)
+        else:
+            self.precios_cache = (self.precios[0] * 1.25, self.precios[0] * 0.1)
 
     def leer(self, imagen: bytes, instruccion: str, esquema: dict) -> tuple[dict, dict]:
         # En flujo (stream) a propósito: con un tope de 32 000 fichas el SDK se niega a mandar
         # la petición sin flujo («Streaming is required for operations that may take longer
         # than 10 minutes»; la foto 4299 lo demostró el 26-nov-2026). La respuesta completa se
         # arma igual al final.
+        foto = {"type": "image", "source": {"type": "base64", "media_type": tipo_imagen(imagen),
+                                            "data": base64.b64encode(imagen).decode()}}
+        if self.cache:
+            # La marca va en la foto: el prefijo que se repite es sistema + foto; la instrucción de cada bloque va
+            # después y no entra.
+            foto["cache_control"] = {"type": "ephemeral"}
         with self.cliente.messages.stream(
             model=self.modelo,
             max_tokens=self.max_tokens,
@@ -350,13 +376,16 @@ class ClienteAnthropic:
             output_config={"effort": self.esfuerzo,
                            "format": {"type": "json_schema", "schema": _esquema_api(esquema)}},
             system=sistema(),
-            messages=[{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": tipo_imagen(imagen),
-                                             "data": base64.b64encode(imagen).decode()}},
-                {"type": "text", "text": instruccion},
-            ]}]) as flujo:
+            messages=[{"role": "user", "content": [foto, {"type": "text", "text": instruccion}]}]) as flujo:
             r = flujo.get_final_message()
+        # `input_tokens` es sólo lo que NO salió de la caché; lo escrito y lo leído vienen aparte y se cobran a otro
+        # precio (_cerrar). Se agregan sólo si hubo, para que una lectura sin caché se vea igual que antes.
         uso = {"entrada": r.usage.input_tokens, "salida": r.usage.output_tokens}
+        for campo, llave in (("cache_creation_input_tokens", "cache_escritura"),
+                             ("cache_read_input_tokens", "cache_lectura")):
+            n = getattr(r.usage, campo, 0) or 0
+            if n:
+                uso[llave] = n
         # Con el pensamiento adaptativo las fichas de pensar cuentan dentro del tope: una hoja
         # difícil se cortaba a media respuesta y llegaba como JSON roto. Mejor un error con nombre.
         if r.stop_reason == "max_tokens":
@@ -814,6 +843,7 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
         max_tokens = config(cx, "modelo.max_tokens", "32000")
         precios = (config(cx, "modelo.precio_entrada_usd_m", "4"),
                    config(cx, "modelo.precio_salida_usd_m", "20"))
+        cache, precios_cache = opciones_de_cache(cx)
         try:
             desvio_aves = int(config(cx, "captura.aves_desvio_pct", "25"))
         except ValueError:
@@ -846,7 +876,8 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
             # Con llave se usa el SDK; sin llave, el cliente de la maquina, que
             # corre sobre la suscripcion y no genera factura.
             if fuente in ("llave", "llave_ambiente"):
-                cliente = ClienteAnthropic(api_key, modelo, esfuerzo, max_tokens, precios)
+                cliente = ClienteAnthropic(api_key, modelo, esfuerzo, max_tokens, precios,
+                                           cache=cache, precios_cache=precios_cache)
             else:
                 cliente = ClienteClaudeCode(modelo=modelo)
         except ImportError:
@@ -862,11 +893,11 @@ def interpretar(imagen_id: int, cliente=None, doble=None, bloques=None):
                  "parcial": bool(bloques) and set(pedidos) != set(CAMPOS),
                  "simulado": simulado,
                  "fuente": locals().get("resultado_fuente"),
-                 "uso": {"entrada": 0, "salida": 0}, "lecturas": 2 if doble else 1}
+                 "uso": {"entrada": 0, "salida": 0, "cache_escritura": 0, "cache_lectura": 0},
+                 "lecturas": 2 if doble else 1}
 
     def acumular(uso):
-        resultado["uso"]["entrada"] += uso.get("entrada", 0)
-        resultado["uso"]["salida"] += uso.get("salida", 0)
+        _acumular(resultado["uso"], uso)
 
     def detener(motivo, **marcas):
         # «detenida» manda sobre «hay bloques»: la sección dudosa se detecta con
@@ -1086,6 +1117,24 @@ def revisar_casetas(seccion, bloques, minimo_pct, holgura_pct=10, fecha=None, de
     return None
 
 
+CONSUMO = ("entrada", "salida", "cache_escritura", "cache_lectura")
+
+
+def _acumular(total, uso):
+    """Suma el consumo de una llamada al de la hoja, incluido lo que se escribió y se leyó de la caché."""
+    for llave in CONSUMO:
+        total[llave] = total.get(llave, 0) + (uso.get(llave, 0) or 0)
+
+
+def fichas_de_entrada(uso):
+    """
+    Todas las fichas que el modelo recibió, hayan salido de la caché o no. Es lo que se guarda en
+    alze.interpretacion.tokens_entrada, para que la cifra siga significando lo mismo que antes de la caché (F30); el
+    desglose va en `detalle.uso`.
+    """
+    return sum(uso.get(llave, 0) or 0 for llave in ("entrada", "cache_escritura", "cache_lectura"))
+
+
 def _cerrar(resultado, cliente, inicio):
     """Tiempo y consumo, también cuando la lectura se detuvo antes de terminar."""
     resultado["segundos"] = round(time.time() - inicio, 2)
@@ -1097,8 +1146,11 @@ def _cerrar(resultado, cliente, inicio):
         resultado["consumo"] = "plan"
     else:
         pe, ps = getattr(cliente, "precios", (4.0, 20.0))
+        pce, pcl = getattr(cliente, "precios_cache", (pe * 1.25, pe * 0.1))
+        uso = resultado["uso"]
         resultado["costo_usd"] = round(
-            resultado["uso"]["entrada"] / 1e6 * pe + resultado["uso"]["salida"] / 1e6 * ps, 4)
+            uso.get("entrada", 0) / 1e6 * pe + uso.get("salida", 0) / 1e6 * ps
+            + uso.get("cache_escritura", 0) / 1e6 * pce + uso.get("cache_lectura", 0) / 1e6 * pcl, 4)
         resultado["consumo"] = "facturado"
     return resultado
 
@@ -1251,13 +1303,14 @@ def guardar(resultado: dict, procesado_por="interprete"):
              costo_usd,segundos,discrepancias,detalle)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (resultado["imagen_id"], reporte_id, config(cx, "modelo.nombre", "claude-opus-5"),
-             resultado.get("lecturas", 1), resultado["uso"]["entrada"],
+             resultado.get("lecturas", 1), fichas_de_entrada(resultado["uso"]),
              resultado["uso"]["salida"], resultado.get("costo_usd"),
              resultado.get("segundos"), len(resultado.get("discrepancias", [])),
              json.dumps({"discrepancias": resultado.get("discrepancias", [])[:200],
                          "errores": resultado.get("errores", []),
                          "columnas_descartadas": sorted(descartadas),
                          "ajustes": ajustes,
+                         "uso": resultado.get("uso", {}),
                          "preparacion": resultado.get("preparacion", {})})))
 
         for d in resultado.get("discrepancias", []):
